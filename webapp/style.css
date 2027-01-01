@@ -42,7 +42,7 @@ h3 { font-size: 20px }
 header,.heading { justify-content: space-between }
 header { height: 68px; margin-bottom: 5px }
 .brand { background: none; padding: 0; gap: 5px; font-size: 21px; font-weight: 1000; font-style: italic; letter-spacing: -.05em }
-.brand svg { width: 30px; margin-right: 2px }
+.brand img { width: 34px; height: 34px; object-fit: cover; border-radius: 9px; margin-right: 3px }
 .brand span { font-size: 11px; font-style: normal; color: var(--dim); font-weight: 700; letter-spacing: .12em; margin: 4px 0 0 3px }
 .icon { width: 44px; height: 44px; padding: 0; flex: none; background: var(--panel); border: 1px solid var(--line) }
 header .icon,dialog .icon { width: 39px; height: 39px; min-height: 39px; border-radius: 50% }
