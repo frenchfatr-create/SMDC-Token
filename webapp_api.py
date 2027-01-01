@@ -129,20 +129,37 @@ async def profile(request):
     })
 
 
-async def profile_photo(request):
-    """Fetch only the signed-in user's thumbnail when initData has no usable photo."""
-    bot = request.app[BOT]
+async def current_avatar(bot, uid):
+    # The chat photo is the current one. Some private chats expose only
+    # getUserProfilePhotos, so try that separately if the first lookup fails.
+    failed = False
     try:
-        async with asyncio.timeout(6), request.app[SLOTS]:
-            photos = await bot.get_user_profile_photos(user_id=request[USER]["id"], limit=1)
-            if not photos.photos or not photos.photos[0]:
-                return web.Response(status=204)
-            thumbnail = min(photos.photos[0], key=lambda photo: photo.width)
-            image = await bot.download(thumbnail.file_id)
-            return web.Response(body=image.getvalue(), content_type="image/jpeg",
-                                headers={"X-Content-Type-Options": "nosniff"})
-    except (TimeoutError, TelegramAPIError, OSError):
+        chat = await bot.get_chat(chat_id=uid)
+        if chat.photo:
+            return await bot.download(chat.photo.small_file_id)
+    except (TelegramAPIError, OSError):
+        failed = True
+
+    photos = await bot.get_user_profile_photos(user_id=uid, limit=1)
+    if photos.photos and photos.photos[0]:
+        thumbnail = min(photos.photos[0], key=lambda photo: photo.width)
+        return await bot.download(thumbnail.file_id)
+    if failed:
+        raise ListingError("Не удалось проверить фото в Telegram", 503)
+    return None
+
+
+async def profile_photo(request):
+    """Resolve the current avatar only for the authenticated Telegram user."""
+    try:
+        async with asyncio.timeout(8), request.app[SLOTS]:
+            image = await current_avatar(request.app[BOT], request[USER]["id"])
+    except (TimeoutError, TelegramAPIError, OSError) as exc:
+        raise ListingError("Telegram не ответил. Попробуй обновить фото ещё раз.", 503) from exc
+    if image is None:
         return web.Response(status=204)
+    return web.Response(body=image.getvalue(), content_type="image/jpeg",
+                        headers={"X-Content-Type-Options": "nosniff"})
 
 
 def serialize(ad, uid):

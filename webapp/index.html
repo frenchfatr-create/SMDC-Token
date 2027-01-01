@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="./smdc.jpg">
   <link rel="stylesheet" href="./style.css?v=4">
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script defer src="./app.js?v=4"></script>
+  <script defer src="./app.js?v=5"></script>
 </head>
 <body>
   <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
@@ -58,7 +58,7 @@
         <div id="analytics"></div>
       </section>
       <section id="profileView" class="view" hidden>
-        <div class="heading"><h2>Профиль</h2><button class="icon" data-view="profile" aria-label="Обновить"><svg><use href="#reload"/></svg></button></div>
+        <div class="heading"><h2>Профиль</h2><button id="refreshProfile" class="icon" aria-label="Обновить профиль и фото"><svg><use href="#reload"/></svg></button></div>
         <div id="profileBody"></div>
       </section>
       <section id="formView" class="view" hidden>

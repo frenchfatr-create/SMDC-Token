@@ -248,49 +248,55 @@ function metrics(p, map) {
   return block;
 }
 
-async function loadAvatar(avatar, photoUrl, signal) {
-  const image = el("img");
-  image.alt = "";
-  image.referrerPolicy = "no-referrer";
-  const show = () => {
+async function loadAvatar(avatar, photoUrl, signal, manual) {
+  async function display(url) {
+    const image = el("img");
+    image.alt = "";
+    image.referrerPolicy = "no-referrer";
+    image.src = url;
+    await image.decode();
     if (!signal.aborted) avatar.replaceChildren(image);
-  };
-  async function fromBot() {
-    if (signal.aborted) return;
-    try {
-      const response = await fetch("/api/profile/photo", { headers, signal });
-      if (response.status !== 200) return;
-      const blob = await response.blob();
-      if (signal.aborted) return;
-      const url = URL.createObjectURL(blob);
-      image.onerror = () => URL.revokeObjectURL(url);
-      image.onload = () => { show(); URL.revokeObjectURL(url); };
-      image.src = url;
-    } catch {
-      // The initial is already visible when Telegram cannot provide a photo.
+  }
+
+  // initData belongs to the launch, even after the profile's refresh button
+  // is pressed. Always ask the server for the current Telegram photo first.
+  let unavailable = "Не удалось обновить фото. Попробуй ещё раз.";
+  try {
+    const response = await fetch("/api/profile/photo", { headers, signal, cache: "no-store" });
+    if (response.status === 200) {
+      const url = URL.createObjectURL(await response.blob());
+      try {
+        await display(url);
+        return;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
     }
+    if (response.status === 204) unavailable = "Telegram не передал фото профиля боту.";
+  } catch {
+    // Keep the placeholder if Telegram or the image decoder is unavailable.
   }
+  if (signal.aborted) return;
   if (photoUrl?.startsWith("https://")) {
-    image.onload = show;
-    image.onerror = fromBot;
-    image.src = photoUrl;
-  } else {
-    await fromBot();
+    try {
+      await display(photoUrl);
+      if (manual && !signal.aborted) toast("Доступно только фото на момент открытия приложения.");
+      return;
+    } catch { /* The launch URL may have expired. */ }
   }
+  if (manual && !signal.aborted) toast(unavailable);
 }
 
-function renderProfile(p) {
+function renderProfile(p, signal, manual) {
   const info = el("div", "profile panel");
   const name = el("div");
   name.append(el("b", "", p.name), el("small", "", "Telegram ID " + p.telegram_id),
               el("span", "rating", stars(p.rating) + " / 5"),
               el("small", "", p.rating_count ? "Оценка администрации" : "Стартовая оценка"));
-  const initial = p.name.match(/[\p{L}\p{N}]/u)?.[0];
-  const avatar = el("span", "avatar", initial?.toUpperCase() || "");
-  if (!initial) avatar.append(icon("person"));
+  const avatar = el("span", "avatar");
+  avatar.append(icon("person"));
   avatar.setAttribute("aria-hidden", "true");
   info.append(avatar, name);
-  loadAvatar(avatar, p.photo_url, loading.signal);
   const stats = metrics(p, {
     ads: "Объявления", published: "В продаже", pending: "На проверке", sold: "Продано",
     completed: "Заказы выполнены", favorites: "Избранное", referrals: "Приглашено"
@@ -304,6 +310,7 @@ function renderProfile(p) {
     badges.append(row);
   }
   $("profileBody").replaceChildren(info, stats, el("h3", "", "Достижения"), badges);
+  return loadAvatar(avatar, p.photo_url, signal, manual);
 }
 
 function renderStats(p) {
@@ -351,7 +358,7 @@ function renderList(items, total) {
   }
 }
 
-async function load() {
+async function load(manual = false) {
   clearTimeout(searchTimer);
   const ticket = ++generation;
   loading?.abort();
@@ -391,7 +398,7 @@ async function load() {
         $("support").href = me.support;
       }
     }
-    if (view === "profile") return renderProfile(me);
+    if (view === "profile") return renderProfile(me, signal, manual === true);
     const q = new URLSearchParams({ limit: perPage, offset: page*perPage });
     if (view === "home") {
       q.set("q", $("query").value.trim());
@@ -539,6 +546,13 @@ document.querySelectorAll("[data-kind]").forEach(b => {
   b.onclick = () => { updateKind(b.dataset.kind); page = 0; load(); };
 });
 document.querySelectorAll("[data-view]").forEach(b => { b.onclick = () => go(b.dataset.view); });
+$("refreshProfile").onclick = async () => {
+  const button = $("refreshProfile");
+  if (button.disabled) return;
+  button.disabled = true;
+  try { await load(true); }
+  finally { button.disabled = false; }
+};
 $("closeForm").onclick = () => go(previous);
 $("close").onclick = () => dialog.close();
 dialog.onclose = () => {

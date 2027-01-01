@@ -49,6 +49,7 @@ def signed(uid, age=0, **profile):
 
 def fake_bot():
     bot = AsyncMock()
+    bot.get_chat.return_value = SimpleNamespace(photo=None)
     bot.get_chat_member.return_value = SimpleNamespace(status="member")
     bot.send_message.return_value = SimpleNamespace(message_id=55)
     bot.send_photo.return_value = SimpleNamespace(message_id=56, photo=[SimpleNamespace(file_id="file")])
@@ -104,7 +105,31 @@ class MarketTests(AioHTTPTestCase):
         self.assertEqual(response.headers["Cache-Control"], "private, no-store")
         self.assertEqual(await response.read(), b"avatar")
         photos.side_effect = TimeoutError()
+        self.assertEqual((await self.client.get(path, headers=headers)).status, 503)
+
+    async def test_photo_refresh_in_same_telegram_session(self):
+        token = signed(11, first_name="\u3164", photo_url="https://t.me/old.jpg")
+        headers = {"X-Telegram-Init-Data": token}
+        path = "/api/profile/photo"
+        self.bot.get_user_profile_photos.return_value = SimpleNamespace(photos=[])
         self.assertEqual((await self.client.get(path, headers=headers)).status, 204)
+        for file_id in ("new", "replacement"):
+            self.bot.get_chat.return_value = SimpleNamespace(
+                photo=SimpleNamespace(small_file_id=file_id))
+            self.bot.download.return_value = io.BytesIO(file_id.encode())
+            response = await self.client.get(path + "?user_id=72", headers=headers)
+            self.bot.get_chat.assert_awaited_with(chat_id=11)
+            self.bot.download.assert_awaited_with(file_id)
+            self.assertEqual(await response.read(), file_id.encode())
+            self.assertIn("no-store", response.headers["Cache-Control"])
+
+    async def test_avatar_falls_back_when_private_chat_unavailable(self):
+        self.bot.get_chat.side_effect = OSError()
+        self.bot.get_user_profile_photos.return_value = SimpleNamespace(
+            photos=[[SimpleNamespace(width=160, file_id="thumb")]])
+        self.bot.download.return_value = io.BytesIO(b"fallback")
+        response = await self.client.get("/api/profile/photo", headers={"X-Telegram-Init-Data": signed(11)})
+        self.assertEqual(await response.read(), b"fallback")
 
     async def test_roles(self):
         for token in ("", "invalid", signed(71, 90000), signed(71, -200)):
