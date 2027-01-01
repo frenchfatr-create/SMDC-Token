@@ -22,6 +22,13 @@ class ListingError(Exception):
         super().__init__(message)
 
 
+def video_item(video):
+    item = {"type": "video", "file_id": video.file_id}
+    if video.thumbnail:
+        item["thumb"] = video.thumbnail.file_id
+    return item
+
+
 async def send_for_review(bot, admin_id, ad):
     media = json.loads(ad["media_json"])
     await bot.send_message(admin_id, moderation_text(ad, len(media)),

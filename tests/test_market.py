@@ -11,7 +11,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import urlencode
 
 from aiohttp import FormData, web
@@ -25,6 +25,7 @@ os.environ.update(DATA_DIR=tmp.name, BOT_TOKEN="12345:offline", ADMIN_IDS="71,72
 from config import BOT_TOKEN, DB_PATH
 from core.market import ListingError, moderate
 from core.utils import format_prices
+from core.video import MIB
 from db.ads import create_ad, get_ad, set_published, update_product_number
 from db.blocks import block_user
 from db.catalog import catalog
@@ -244,6 +245,93 @@ class MarketTests(AioHTTPTestCase):
                                         headers={"X-Telegram-Init-Data": signed(uid)})
             self.assertEqual(await res.read(), b"image")
         self.assertNotIn("file_id", str(await self.request("my-listings")))
+
+    async def test_upload_limits_ownership_and_retry(self):
+        path = "/api/uploads/" + "a"*32
+        headers = {"X-Telegram-Init-Data": signed(11)}
+        info = {**payload, "files": [{"type": "video/mp4", "size": 500 * MIB + 1}]}
+        await self.request(path[5:], body=info, status=413)
+        info["files"][0]["size"] = 500 * MIB
+        first = await self.request(path[5:], body=info)
+        self.assertEqual(first["chunk_size"], MIB)
+        await self.request(path[5:], 12, status=404)
+        missing = await self.client.get(path)
+        self.assertEqual(missing.status, 401)
+        part = path + "?index=0&offset=0"
+        chunk = b"\0\0\0\x18ftyp" + b"a"*(MIB - 8)
+        wrong = await self.client.put(part, data=chunk, headers={"X-Telegram-Init-Data": signed(12)})
+        self.assertEqual(wrong.status, 404)
+        for _ in range(2):
+            response = await self.client.put(part, data=chunk, headers=headers)
+            self.assertEqual((await response.json())["offset"], MIB)
+        resumed = await self.request(path[5:], body=info)
+        self.assertEqual(resumed["offset"], MIB)
+        cancelled = await self.client.delete(path, headers=headers)
+        self.assertEqual((await cancelled.json())["state"], "cancelled")
+        self.assertEqual(list((Path(tmp.name)/".mini-uploads").iterdir()), [])
+        self.bot.send_video.assert_not_called()
+
+    async def test_invalid_and_blocked_uploads(self):
+        path = "/api/uploads/" + "d"*32
+        info = {**payload, "files": [{"type": "video/mp4", "size": 100}]}
+        await block_user(45)
+        await self.request(path[5:], 45, status=403, body=info)
+        await self.request(path[5:], body=info)
+        headers = {"X-Telegram-Init-Data": signed(11)}
+        for blob in (b"x" * 10, b"x" * 100):
+            response = await self.client.put(path + "?index=0&offset=0", data=blob, headers=headers)
+            self.assertEqual(response.status, 400)
+        self.assertEqual((await self.request(path[5:]))["offset"], 0)
+        self.assertEqual(await self.request("my-listings"), [])
+
+    async def test_video_and_photo_submission(self):
+        path = "/api/uploads/" + "b"*32
+        headers = {"X-Telegram-Init-Data": signed(11)}
+        video = b"\x00\x00\x00\x18ftyp" + b"x"*45
+        photo = b"\xff\xd8\xffphoto"
+        info = {**payload, "files": [{"type":"video/mp4", "size":len(video)},
+                                     {"type":"image/jpeg", "size":len(photo)}]}
+        self.bot.send_video.return_value = SimpleNamespace(video=SimpleNamespace(
+            file_id="private_clip", thumbnail=SimpleNamespace(file_id="private_thumb")))
+        await self.request(path[5:], body=info)
+        async def prepared(source, mime, on_progress):
+            self.assertEqual(source.read_bytes(), video)
+            on_progress(75)
+            return source
+        with patch("core.uploads.prepare_video", prepared):
+            for idx, data in enumerate((video, photo)):
+                response = await self.client.put(f"{path}?index={idx}&offset=0", data=data, headers=headers)
+                self.assertEqual(response.status, 200)
+            for _ in range(100):
+                job = await self.request(path[5:])
+                if job["state"] in ("done","error"):
+                    break
+                await asyncio.sleep(.01)
+            self.assertEqual(job["state"], "done", job)
+            again = await self.request(path[5:], body=info)
+            self.assertEqual(again["id"], job["id"])
+        self.assertEqual((await self.request("my-listings"))[0]["media"], ["video", "photo"])
+        self.assertEqual(len(await self.request("my-listings")), 1)
+        await self.request("listings/1/media/0", 12, 404)
+        thumb = await self.client.get("/api/listings/1/media/0?thumb=1",headers=headers)
+        self.assertEqual(thumb.content_type, "image/jpeg")
+        self.bot.get_file.assert_awaited_with("private_thumb")
+        self.assertEqual(await thumb.read(), b"image")
+        await set_published(1, None)
+        item = (await self.request("listings", 12))[0]
+        self.assertTrue(item["video_cover"])
+        self.assertNotIn("private_clip", str(item))
+        self.bot.session = Mock()
+        self.bot.session.api.is_local = False
+        self.bot.get_file.return_value = SimpleNamespace(file_size=len(video), file_path="internal")
+        async def stream(**kw):
+            yield video[:3]
+            yield video[3:]
+        self.bot.session.stream_content = stream
+        response = await self.client.get("/api/listings/1/media/0", headers={"X-Telegram-Init-Data": signed(12)})
+        self.assertEqual(response.content_length, len(video))
+        self.assertEqual(response.content_type, "video/mp4")
+        self.assertEqual(await response.read(), video)
 
     async def test_migration(self):
         ad_id = await create_ad(sample, 11, "Pilot")

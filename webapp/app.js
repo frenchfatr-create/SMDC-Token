@@ -21,6 +21,8 @@ let view = "home", previous = "home", page = 0, me;
 let kind = "", range = {}, generation = 0;
 let loading, searchTimer, toastTimer;
 let cardUrls = [], detailUrls = [], previewUrls = [];
+let detailLoad, sending, uploadKey;
+let selectedFiles = [];
 
 function el(tag, className = "", text = "") {
   const node = document.createElement(tag);
@@ -98,24 +100,42 @@ function resetUrls(urls) {
 
 async function showMedia(placeholder, item, index, thumb = false) {
   const urls = thumb ? cardUrls : detailUrls;
+  const signal = thumb ? loading.signal : detailLoad.signal;
+  const video = !thumb && item.media[index] === "video";
+  const path = `/api/listings/${item.id}/media/${index}${thumb ? "?thumb=1" : ""}`;
+  function retry(message) {
+    if (signal.aborted || thumb) return;
+    placeholder.replaceChildren(el("small", "", message),
+      button("Повторить", () => showMedia(placeholder, item, index)));
+  }
   try {
-    const response = await fetch(
-      `/api/listings/${item.id}/media/${index}${thumb ? "?thumb=1" : ""}`,
-      { headers, signal: loading?.signal }
-    );
-    if (!response.ok) throw new Error();
-    const blob = await response.blob();
-    if (!placeholder.isConnected || urls !== (thumb ? cardUrls : detailUrls)) return;
-    const video = item.media[index] === "video";
+    let blob;
+    if (video) {
+      blob = await Transfers.video(path, placeholder, signal);
+    } else {
+      if (!thumb) placeholder.textContent = "Загрузка фото…";
+      const response = await fetch(path, { headers, signal });
+      if (!response.ok || response.status === 204) throw new Error();
+      blob = await response.blob();
+    }
+    if (signal.aborted || !placeholder.isConnected || urls !== (thumb ? cardUrls : detailUrls)) return;
     const file = el(video ? "video" : "img");
+    if (video) {
+      file.controls = true;
+      file.playsInline = true;
+      file.preload = "metadata";
+      file.setAttribute("aria-label", "Видео товара " + item.title);
+      file.onplay = () => {
+        for (const other of dialog.querySelectorAll("video")) if (other !== file) other.pause();
+      };
+    } else file.alt = thumb ? "" : item.title;
+    file.onerror = () => retry("Файл не удалось открыть");
     file.src = URL.createObjectURL(blob);
     urls.push(file.src);
-    if (video) { file.controls = true; file.playsInline = true; }
-    else file.alt = thumb ? "" : item.title;
     if (thumb) placeholder.prepend(file);
-    else placeholder.replaceWith(file);
-  } catch {
-    if (!thumb) placeholder.textContent = "Вложение недоступно. Проверь в боте.";
+    else placeholder.replaceChildren(file);
+  } catch (error) {
+    retry(error.status === 413 ? "Файл можно посмотреть в боте" : "Не удалось загрузить вложение");
   }
 }
 
@@ -139,7 +159,7 @@ function renderCard(item) {
   const type = Object.hasOwn(kinds, item.kind) ? item.kind : "other";
   const cover = el("span", "cover " + type);
   cover.append(icon(type));
-  if (item.media[0] === "photo") {
+  if (item.media[0] === "photo" || item.video_cover) {
     cover.item = item;
     observer.observe(cover);
   }
@@ -173,19 +193,36 @@ function renderCard(item) {
 }
 
 function showDetail(item) {
+  detailLoad?.abort();
+  detailLoad = new AbortController();
+  const slideSignal = detailLoad.signal;
   const body = $("detailBody");
   $("detailTitle").textContent = "#" + item.number + " · " + (kinds[item.kind] || "Другое");
   $("actionError").textContent = "";
   body.replaceChildren();
   if (item.media.length) {
     const gallery = el("div", "gallery");
-    item.media.forEach((type, i) => {
-      const target = button(type === "video" ? "▶ Загрузить видео" : "Загрузка фото…",
-                            b => showMedia(b, item, i));
-      gallery.append(target);
-      if (type !== "video") showMedia(target, item, i);
-    });
     body.append(gallery);
+    // Start the visible clip automatically, without downloading offscreen videos.
+    const visible = new IntersectionObserver(entries => {
+      if (slideSignal.aborted) return;
+      for (const entry of entries) {
+        const slide = entry.target;
+        if (!entry.isIntersecting || entry.intersectionRatio < 0.45) {
+          slide.querySelector("video")?.pause();
+        } else if (!slide.started) {
+          slide.started = true;
+          showMedia(slide, item, slide.index);
+        }
+      }
+    }, { root: gallery, threshold: [0, 0.45] });
+    slideSignal.addEventListener("abort", () => visible.disconnect(), { once: true });
+    item.media.forEach((type, i) => {
+      const slide = el("div", "slide transfer", type === "video" ? "Видео" : "Фото");
+      slide.index = i;
+      gallery.append(slide);
+      visible.observe(slide);
+    });
     if (item.media.length > 1) body.append(el("small", "", "Листай вложения → " + item.media.length));
   }
   body.append(el("h2", "", item.title), el("strong", "", price(item)));
@@ -427,6 +464,8 @@ function syncBack() {
 }
 
 function go(next) {
+  if (sending) return toast("Дождись завершения отправки");
+  if (view === "form") document.querySelectorAll("#preview video").forEach(v => v.pause());
   if (next === "admin" && !me?.is_admin) return;
   if (next === "form" && !initData) return toast("Открой приложение через Telegram");
   if (next === "form" && view !== next) {
@@ -474,48 +513,124 @@ function syncForm() {
     unit === "⭐" ? "Укажи целое число Stars." : "Об оплате в этой валюте покупатель договаривается с продавцом.";
 }
 
-function preview() {
+function refreshPreview() {
   previewUrls = resetUrls(previewUrls);
-  const input = form.elements.media;
   $("preview").replaceChildren();
-  if (input.files.length > 3 || [...input.files].some(f => !f.size || f.size > 5*1024*1024 ||
-       !["image/jpeg","image/png","video/mp4"].includes(f.type))) {
-    input.value = "";
-    toast("Выбери до трёх JPEG, PNG или MP4 по 5 МБ");
-    return;
-  }
-  for (const file of input.files) {
-    const node = el(file.type === "video/mp4" ? "video" : "img");
+  for (const [index, file] of selectedFiles.entries()) {
+    const meta = Transfers.describe(file);
+    const video = meta.type.startsWith("video/");
+    const node = el(video ? "video" : "img");
+    if (video) {
+      node.controls = true;
+      node.playsInline = true;
+      node.preload = "metadata";
+    } else node.alt = file.name;
     node.src = URL.createObjectURL(file);
     previewUrls.push(node.src);
-    $("preview").append(node);
+    const row = el("div", "attachment");
+    const line = el("div", "row");
+    const remove = button("Убрать", () => {
+      if (sending) return;
+      selectedFiles.splice(index, 1);
+      uploadKey = null;
+      refreshPreview();
+    });
+    line.append(el("small", "", (video ? "Видео" : "Фото") + " · " + Transfers.mb(file.size)), remove);
+    row.append(node, line);
+    node.onerror = () => {
+      node.replaceWith(el("small", "", "Предпросмотр недоступен на этом устройстве"));
+    };
+    $("preview").append(row);
   }
 }
 
+function selectFiles() {
+  const input = form.elements.media;
+  const files = Array.from(input.files);
+  input.value = "";
+  if (sending) return;
+  try {
+    if (files.length + selectedFiles.length > 3) throw new Error("Максимум три вложения");
+    files.forEach(Transfers.describe);
+    selectedFiles.push(...files);
+    uploadKey = null;
+    $("uploadError").hidden = true;
+    refreshPreview();
+  } catch (error) { toast(error.message); }
+}
+
+function uploadMessage(message) {
+  $("uploadError").textContent = message;
+  $("uploadError").hidden = !message;
+  if (message) $("uploadError").scrollIntoView({ block: "center" });
+}
+
+$("cancelUpload").onclick = () => sending?.abort();
+
 form.onsubmit = async event => {
   event.preventDefault();
-  const submit = form.querySelector('button[type="submit"]');
-  if (submit.disabled) return;
+  if (sending) return;
   const data = new FormData(form);
-  if (!form.elements.media.files.length) data.delete("media");
-  submit.disabled = true;
+  data.delete("media");
+  const submit = form.querySelector('button[type="submit"]');
+  const controller = sending = new AbortController();
+  const attachments = selectedFiles.length > 0;
+  const controls = [...form.querySelectorAll("input,textarea,select,button")]
+    .filter(control => control.id !== "cancelUpload" && !control.disabled);
+  controls.forEach(control => { control.disabled = true; });
+  uploadMessage("");
+  $("uploadProgress").hidden = !attachments;
+  if (attachments) {
+    document.querySelectorAll("#preview video").forEach(v => v.pause());
+    $("uploadProgress").scrollIntoView({ block: "center" });
+  }
+  $("cancelUpload").hidden = false;
   submit.textContent = "Отправляем…";
+  let result;
   try {
-    const result = await api("listings", data);
+    if (attachments) {
+      uploadKey ||= Transfers.key();
+      result = await Transfers.upload(selectedFiles, Object.fromEntries(data), uploadKey, controller.signal);
+    } else {
+      result = (await api("listings", Object.fromEntries(data))).data;
+    }
+  } catch (error) {
+    if (controller.signal.aborted) {
+      try {
+        const reply = await Transfers.cancel(uploadKey);
+        if (reply.state === "cancelled") {
+          uploadKey = null;
+          uploadMessage("Загрузка отменена. Выбранные файлы сохранены в форме.");
+        } else if (reply.state === "done") result = reply;
+        else uploadMessage("Файлы уже на сервере. Нажми «Продолжить», чтобы проверить обработку.");
+      } catch {
+        uploadMessage("Проверь соединение и нажми «Продолжить».");
+      }
+    } else {
+      if (error.status && error.status < 500) uploadKey = null;
+      uploadMessage(error.message);
+    }
+  } finally {
+    sending = null;
+    $("uploadProgress").hidden = true;
+    controls.forEach(control => { control.disabled = false; });
+    submit.textContent = uploadKey && !result ? "Продолжить" : "Отправить на проверку";
+  }
+  if (result) {
+    uploadKey = null;
+    selectedFiles = [];
     form.reset();
-    preview();
+    refreshPreview();
     syncForm();
     go("mine");
-    toast("Заявка №" + result.data.number + " отправлена на проверку");
-  } catch (e) {
-    toast(e.message);
-  } finally {
-    submit.disabled = false;
-    submit.textContent = "Отправить на проверку";
+    toast("Заявка №" + result.number + " отправлена на проверку");
   }
 };
 
-form.elements.media.onchange = preview;
+form.oninput = () => {
+  if (!sending) uploadKey = null;
+};
+form.elements.media.onchange = selectFiles;
 form.elements.kind.onchange = form.elements.currency.onchange = syncForm;
 filter.onsubmit = event => {
   event.preventDefault();
@@ -556,6 +671,8 @@ $("refreshProfile").onclick = async () => {
 $("closeForm").onclick = () => go(previous);
 $("close").onclick = () => dialog.close();
 dialog.onclose = () => {
+  detailLoad?.abort();
+  dialog.querySelectorAll?.("video").forEach(video => video.pause());
   detailUrls = resetUrls(detailUrls);
   $("detailBody").replaceChildren();
   syncBack();

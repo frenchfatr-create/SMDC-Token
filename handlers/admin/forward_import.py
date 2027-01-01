@@ -7,6 +7,7 @@ from aiogram.types import Message, CallbackQuery
 from config import ADMIN_IDS
 from states.forms import AdminImport
 
+from core.market import video_item
 from db.ads import (
     create_ad,
     get_ad,
@@ -191,12 +192,7 @@ async def receive_forwarded_post(
         )
 
     elif message.video:
-        media.append(
-            {
-                "type": "video",
-                "file_id": message.video.file_id,
-            }
-        )
+        media.append(video_item(message.video))
 
     # =========================
     # ССЫЛКА НА ИСХОДНЫЙ ПОСТ

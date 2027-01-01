@@ -16,6 +16,7 @@ from config import (ADMIN_IDS, BOT_TOKEN, PUBLIC_CHANNEL, SUPPORT_URL,
 from core.constants import KIND_NAMES
 from core.market import ListingError, moderate, notify_admins, sell_listing
 from core.utils import format_prices, make_post_link
+from core.uploads import setup_uploads
 from core.web_media import BOT, SLOTS, USER, AD_ID, get_media, upload
 from db.ads import create_ad, get_ad
 from db.blocks import is_blocked
@@ -164,6 +165,7 @@ async def profile_photo(request):
 
 def serialize(ad, uid):
     stars = ad["payment"] == "stars"
+    media = json.loads(ad["media_json"])
     item = {
         "id": ad["id"], "number": ad["product_number"], "title": ad["game"],
         "username": ad["username"], "kind": ad["kind"], "description": ad["description"],
@@ -173,7 +175,8 @@ def serialize(ad, uid):
         "status": ad["status"], "created_at": int(datetime.fromisoformat(ad["created_at"]).timestamp()),
         "rating": ad["seller_rating"], "favorite": bool(ad["favorite"]),
         "mine": ad["user_id"] == uid,
-        "media": [m["type"] for m in json.loads(ad["media_json"])],
+        "media": [m["type"] for m in media],
+        "video_cover": bool(media and media[0]["type"] == "video" and media[0].get("thumb")),
         "link": make_post_link(PUBLIC_CHANNEL, ad["published_message_id"])
                 if ad["published_message_id"] else None,
     }
@@ -256,45 +259,54 @@ async def read_json(request):
     return body
 
 
-async def create_listing(request):
-    bot = request.app[BOT]
-    user = request[USER]
-    uid = user["id"]
+async def check_seller(app, uid):
     if not ADMIN_IDS:
         raise ListingError("Модерация пока не настроена", 503)
     if await is_blocked(uid):
         raise ListingError("Вам запрещено выставлять товары", 403)
-    recent = request.app[SUBMISSIONS]
+    recent = app[SUBMISSIONS]
     now = time.monotonic()
     for key in list(recent):
         if recent[key] <= now:
             del recent[key]
     if uid in recent:
         raise ListingError("Подожди перед следующей заявкой", 429)
+    if uid not in ADMIN_IDS and not await check_subscriptions(app[BOT], uid):
+        raise ListingError("Проверь подписки на каналы в боте через /start", 403)
+
+
+async def save_listing(app, user, ad):
+    uid = user["id"]
+    await save_user(SimpleNamespace(id=uid, username=user.get("username"),
+                                    first_name=user.get("first_name")))
+    ad_id = await create_ad(ad, uid, user.get("username"))
+    if SELL_COOLDOWN_SECONDS > 0:
+        app[SUBMISSIONS][uid] = time.monotonic() + SELL_COOLDOWN_SECONDS
+    row = await get_ad(ad_id)
+    await notify_admins(app[BOT], row)
+    await write_log(app[BOT], uid, "SELL_SUBMIT", f"Mini App #{ad_id}")
+    return {"success": True, "id": ad_id, "number": row["product_number"], "status": "pending"}
+
+
+async def create_listing(request):
+    user = request[USER]
+    uid = user["id"]
+    await check_seller(request.app, uid)
+    recent = request.app[SUBMISSIONS]
+    if uid in recent:
+        raise ListingError("Подожди перед следующей заявкой", 429)
     recent[uid] = math.inf
-    saved = False
     try:
-        if uid not in ADMIN_IDS and not await check_subscriptions(bot, uid):
-            raise ListingError("Проверь подписки на каналы в боте через /start", 403)
         if request.content_type == "multipart/form-data":
             data = await request.post()
             files = [f for f in data.getall("media", []) if getattr(f, "filename", None)]
         else:
             data, files = await read_json(request), []
         ad = fields(data, user)
-        ad["media"] = await upload(bot, uid, files)
-        await save_user(SimpleNamespace(id=uid, username=user.get("username"), first_name=user.get("first_name")))
-        ad_id = await create_ad(ad, uid, user.get("username"))
-        saved = True
-        row = await get_ad(ad_id)
-        await notify_admins(bot, row)
-        await write_log(bot, uid, "SELL_SUBMIT", f"Mini App #{ad_id}")
-        return web.json_response({"success": True, "id": ad_id, "number": row["product_number"],
-                                  "status": "pending"})
+        ad["media"] = await upload(request.app[BOT], uid, files)
+        return web.json_response(await save_listing(request.app, user, ad))
     finally:
-        if saved and SELL_COOLDOWN_SECONDS > 0:
-            recent[uid] = time.monotonic() + SELL_COOLDOWN_SECONDS
-        else:
+        if recent.get(uid) == math.inf:
             recent.pop(uid, None)
 
 
@@ -340,6 +352,7 @@ def setup_api(app, bot):
     app[SLOTS] = asyncio.Semaphore(4)
     app[SUBMISSIONS] = {}
     app.middlewares.append(telegram_auth)
+    setup_uploads(app, parse_fields=fields, check_seller=check_seller, save_listing=save_listing)
     item = r"/api/listings/{listing_id:[0-9]{1,18}}"
     app.add_routes([
         web.get("/api/profile", profile),

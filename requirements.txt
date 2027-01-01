@@ -3,3 +3,4 @@ aiosqlite>=0.20,<1
 python-dotenv>=1.0,<2
 Pillow>=10,<12
 aiohttp>=3.11,<4
+imageio-ffmpeg>=0.5.1,<1

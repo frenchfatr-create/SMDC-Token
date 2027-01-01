@@ -10,7 +10,7 @@ from aiogram.types import Message, CallbackQuery
 from config import ADMIN_IDS, SELL_COOLDOWN_SECONDS
 from core.constants import KIND_NAMES, PAY_NAMES
 from core.utils import format_prices
-from core.market import notify_admins
+from core.market import notify_admins, video_item
 from db.ads import create_ad, get_ad, set_status
 from db.users import save_user
 from db.blocks import is_blocked
@@ -401,12 +401,7 @@ async def sell_video(message, state):
         )
         return
 
-    media.append(
-        {
-            "type": "video",
-            "file_id": message.video.file_id
-        }
-    )
+    media.append(video_item(message.video))
 
     await state.update_data(
         media=media

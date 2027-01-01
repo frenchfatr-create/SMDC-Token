@@ -1,18 +1,24 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-season="winter">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101114">
+  <meta name="theme-color" content="#091827">
   <title>SMDC Market</title>
   <link rel="icon" type="image/jpeg" href="./smdc.jpg">
   <link rel="apple-touch-icon" href="./smdc.jpg">
-  <link rel="stylesheet" href="./style.css?v=4">
+  <link rel="stylesheet" href="./style.css?v=6">
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script defer src="./app.js?v=5"></script>
+  <script defer src="./transfers.js?v=6"></script>
+  <script defer src="./app.js?v=6"></script>
+  <script defer src="./winter.js?v=6"></script>
 </head>
 <body>
+  <canvas id="snowfall" hidden aria-hidden="true"></canvas>
   <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="snowflake" viewBox="0 0 24 24">
+      <path d="M12 2v20m-3-3 3-3 3 3M9 5l3 3 3-3M3.34 7l17.32 10M4.44 11.1l4.1-1.1-1.1-4.1m9.12 12.2-1.1-4.1 4.1-1.1M3.34 17 20.66 7M4.44 12.9l4.1 1.1-1.1 4.1m9.12-12.2-1.1 4.1 4.1 1.1"/>
+    </symbol>
     <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3.8 13C-2 6.8 6.6-1 12 6.1 17.4-1 26 6.8 20.2 13Z"/></symbol>
     <symbol id="bag" viewBox="0 0 24 24"><path d="M4 8h16l1 13H3zM8 10V6a4 4 0 0 1 8 0v4"/></symbol>
@@ -39,6 +45,7 @@
         SMDC <span>MARKET</span>
       </button>
       <div class="row">
+        <button id="snowToggle" class="icon" type="button" aria-label="Падающий снег" aria-pressed="false" hidden><svg><use href="#snowflake"/></svg></button>
         <button id="adminTab" class="icon" data-view="admin" aria-label="Модерация" hidden><svg><use href="#shield"/></svg></button>
         <a id="support" class="icon" aria-label="Поддержка" hidden><svg><use href="#help"/></svg></a>
       </div>
@@ -46,7 +53,7 @@
     <main>
       <section id="homeView" class="view">
         <div class="banner">
-          <div class="eyebrow"><i></i> РЫНОК ИГРОКОВ</div>
+          <div class="eyebrow"><i></i><span class="classic-label">РЫНОК ИГРОКОВ</span><span class="winter-label">С НОВЫМ ГОДОМ!</span></div>
           <h1>Super Mechs</h1>
           <button data-view="form" class="primary"><svg><use href="#plus"/></svg>Выставить товар</button>
         </div>
@@ -60,6 +67,11 @@
       <section id="profileView" class="view" hidden>
         <div class="heading"><h2>Профиль</h2><button id="refreshProfile" class="icon" aria-label="Обновить профиль и фото"><svg><use href="#reload"/></svg></button></div>
         <div id="profileBody"></div>
+        <div id="seasonSettings" class="panel" hidden>
+          <h3>Оформление</h3>
+          <button id="winterSwitch" class="switch" type="button" role="switch" aria-checked="true">Зимняя тема<span></span></button>
+          <button id="snowSwitch" class="switch" type="button" role="switch" aria-checked="true">Падающий снег<span></span></button>
+        </div>
       </section>
       <section id="formView" class="view" hidden>
         <div class="heading"><h2>Новое объявление</h2><button id="closeForm" class="icon" aria-label="Назад"><svg><use href="#closeIcon"/></svg></button></div>
@@ -74,10 +86,16 @@
           <small id="priceHint">Минимальная цена — 50 ₽.</small>
           <label>Описание<textarea name="description" rows="4" maxlength="2000" placeholder="Характеристики и условия" required></textarea></label>
           <label>Контакт для покупателей<input name="contact" maxlength="100" placeholder="@username" required></label>
-          <label class="picker">+ Добавить фото или видео<input type="file" name="media" multiple accept="image/jpeg,image/png,video/mp4"></label>
+          <label class="picker">+ Добавить фото или видео<input type="file" name="media" multiple accept="image/jpeg,image/png,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm"></label>
           <div id="preview"></div>
-          <small>До трёх файлов JPEG, PNG или MP4 по 5 МБ. После отправки бот пришлёт вложения в личный чат для просмотра.</small>
+          <small>До 3 файлов. Видео MP4, MOV или WebM до 500 МБ каждое. Фото JPEG или PNG до 5 МБ. Бот пришлёт копии в личный чат.</small>
           <p>Контакт и описание увидят покупатели после проверки. Не указывай пароли и коды входа.</p>
+          <div id="uploadProgress" hidden>
+            <div id="uploadMeter" class="transfer"></div>
+            <small>Оставь приложение открытым до конца загрузки. Большие видео будут сжаты.</small>
+            <button id="cancelUpload" type="button">Отменить загрузку</button>
+          </div>
+          <div id="uploadError" role="alert" hidden></div>
           <button class="primary" type="submit">Отправить на проверку</button>
         </form>
       </section>
