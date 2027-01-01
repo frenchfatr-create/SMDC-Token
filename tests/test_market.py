@@ -38,9 +38,9 @@ sample = {"game": "Гром", "price_rub": 80, "price_stars": 45, "description":
           "kind": "service", "payment": "both", "contact": "@Pilot"}
 
 
-def signed(uid, age=0):
+def signed(uid, age=0, **profile):
     data = {"auth_date": str(int(time.time()) - age), "user": json.dumps(
-        {"id": uid, "first_name": "Алексей", "username": "Pilot" + str(uid)})}
+        {"id": uid, "first_name": "Алексей", "username": "Pilot" + str(uid), **profile})}
     check = "\n".join(f"{key}={value}" for key, value in sorted(data.items()))
     key = hmac.digest(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256)
     data["hash"] = hmac.digest(key, check.encode(), hashlib.sha256).hex()
@@ -76,6 +76,35 @@ class MarketTests(AioHTTPTestCase):
         data = await response.json()
         self.assertEqual(response.status, status, data)
         return data
+
+    async def test_profile_name_and_photo(self):
+        url = "https://t.me/i/userpic/test.jpg"
+        token = signed(11, first_name="\u3164  Борис", last_name="\uffa0", photo_url=url)
+        response = await self.client.get("/api/profile", headers={"X-Telegram-Init-Data": token})
+        profile = await response.json()
+        self.assertEqual(profile["name"], "Борис")
+        self.assertEqual(profile["photo_url"], url)
+        self.bot.get_user_profile_photos.assert_not_awaited()
+
+    async def test_private_avatar(self):
+        path = "/api/profile/photo"
+        self.assertEqual((await self.client.get(path)).status, 401)
+        headers = {"X-Telegram-Init-Data": signed(11)}
+        photos = self.bot.get_user_profile_photos
+        photos.return_value = SimpleNamespace(photos=[])
+        self.assertEqual((await self.client.get(path, headers=headers)).status, 204)
+        photos.return_value = SimpleNamespace(photos=[[
+            SimpleNamespace(width=640, file_id="large"), SimpleNamespace(width=160, file_id="small")
+        ]])
+        self.bot.download.return_value = io.BytesIO(b"avatar")
+        response = await self.client.get(path + "?user_id=72", headers=headers)
+        photos.assert_awaited_with(user_id=11, limit=1)
+        self.bot.download.assert_awaited_once_with("small")
+        self.assertEqual(response.content_type, "image/jpeg")
+        self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+        self.assertEqual(await response.read(), b"avatar")
+        photos.side_effect = TimeoutError()
+        self.assertEqual((await self.client.get(path, headers=headers)).status, 204)
 
     async def test_roles(self):
         for token in ("", "invalid", signed(71, 90000), signed(71, -200)):

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qsl
 
 from aiohttp import web
+from aiogram.exceptions import TelegramAPIError
 
 from config import (ADMIN_IDS, BOT_TOKEN, PUBLIC_CHANNEL, SUPPORT_URL,
                     SELL_COOLDOWN_SECONDS)
@@ -117,12 +118,31 @@ async def admin_status(request):
 async def profile(request):
     user = request[USER]
     uid = user["id"]
-    name = " ".join(filter(None, (user.get("first_name"), user.get("last_name"))))
+    # Telegram names can contain blank Hangul fillers rendered as boxes on iOS.
+    fillers = str.maketrans("", "", "\u115f\u1160\u3164\uffa0\u2800")
+    parts = (user.get("first_name"), user.get("last_name"))
+    name = " ".join(filter(None, ((part or "").translate(fillers).strip() for part in parts)))
     return web.json_response({
         **await get_profile(uid), "name": name or user.get("username") or "Участник SMDC",
         "telegram_id": uid, "username": user.get("username"), "is_admin": uid in ADMIN_IDS,
-        "support": SUPPORT_URL,
+        "support": SUPPORT_URL, "photo_url": user.get("photo_url"),
     })
+
+
+async def profile_photo(request):
+    """Fetch only the signed-in user's thumbnail when initData has no usable photo."""
+    bot = request.app[BOT]
+    try:
+        async with asyncio.timeout(6), request.app[SLOTS]:
+            photos = await bot.get_user_profile_photos(user_id=request[USER]["id"], limit=1)
+            if not photos.photos or not photos.photos[0]:
+                return web.Response(status=204)
+            thumbnail = min(photos.photos[0], key=lambda photo: photo.width)
+            image = await bot.download(thumbnail.file_id)
+            return web.Response(body=image.getvalue(), content_type="image/jpeg",
+                                headers={"X-Content-Type-Options": "nosniff"})
+    except (TimeoutError, TelegramAPIError, OSError):
+        return web.Response(status=204)
 
 
 def serialize(ad, uid):
@@ -306,6 +326,7 @@ def setup_api(app, bot):
     item = r"/api/listings/{listing_id:[0-9]{1,18}}"
     app.add_routes([
         web.get("/api/profile", profile),
+        web.get("/api/profile/photo", profile_photo),
         web.get("/api/listings", listings),
         web.get("/api/my-listings", listings),
         web.get("/api/favorites", listings),

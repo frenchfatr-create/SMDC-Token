@@ -248,13 +248,49 @@ function metrics(p, map) {
   return block;
 }
 
+async function loadAvatar(avatar, photoUrl, signal) {
+  const image = el("img");
+  image.alt = "";
+  image.referrerPolicy = "no-referrer";
+  const show = () => {
+    if (!signal.aborted) avatar.replaceChildren(image);
+  };
+  async function fromBot() {
+    if (signal.aborted) return;
+    try {
+      const response = await fetch("/api/profile/photo", { headers, signal });
+      if (response.status !== 200) return;
+      const blob = await response.blob();
+      if (signal.aborted) return;
+      const url = URL.createObjectURL(blob);
+      image.onerror = () => URL.revokeObjectURL(url);
+      image.onload = () => { show(); URL.revokeObjectURL(url); };
+      image.src = url;
+    } catch {
+      // The initial is already visible when Telegram cannot provide a photo.
+    }
+  }
+  if (photoUrl?.startsWith("https://")) {
+    image.onload = show;
+    image.onerror = fromBot;
+    image.src = photoUrl;
+  } else {
+    await fromBot();
+  }
+}
+
 function renderProfile(p) {
   const info = el("div", "profile panel");
   const name = el("div");
   name.append(el("b", "", p.name), el("small", "", "Telegram ID " + p.telegram_id),
               el("span", "rating", stars(p.rating) + " / 5"),
               el("small", "", p.rating_count ? "Оценка администрации" : "Стартовая оценка"));
-  info.append(el("span", "avatar", Array.from(p.name)[0].toUpperCase()), name);
+  const initial = p.name.match(/[\p{L}\p{N}]/u)?.[0];
+  const avatar = el("span", "avatar", initial?.toUpperCase() || "");
+  if (!initial) avatar.append(icon("person"));
+  avatar.setAttribute("aria-hidden", "true");
+  info.append(avatar, name);
+  loadAvatar(avatar, p.photo_url, loading.signal);
   const stats = metrics(p, {
     ads: "Объявления", published: "В продаже", pending: "На проверке", sold: "Продано",
     completed: "Заказы выполнены", favorites: "Избранное", referrals: "Приглашено"
