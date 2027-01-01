@@ -1,57 +1,62 @@
-import json,logging
-from aiogram import Router,F
-from aiogram.types import CallbackQuery
-from config import ADMIN_IDS,PUBLIC_CHANNEL
-from core.utils import channel_post_text,make_post_link
-from core.watermark import process_photo_with_watermark
-from core.channel import edit_ad_channel_post
-from db.ads import get_ad,set_published,set_status,claim_pending
-from db.users import get_user_rating
-from db.logs import write_log
-router=Router(); bot_ref=None
-def set_bot(bot): global bot_ref; bot_ref=bot
+from aiogram import F, Router
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-async def send_channel_ad(ad):
-    media=json.loads(ad["media_json"] or "[]"); rating,_=await get_user_rating(ad["user_id"]); caption=channel_post_text(ad,rating); sent=None
-    if media:
-        first=media[0]
-        if first["type"]=="photo": sent=await bot_ref.send_photo(PUBLIC_CHANNEL,await process_photo_with_watermark(bot_ref,first["file_id"]),caption=caption)
-        elif first["type"]=="video": sent=await bot_ref.send_video(PUBLIC_CHANNEL,first["file_id"],caption=caption)
-        for item in media[1:]:
-            if item["type"]=="photo": await bot_ref.send_photo(PUBLIC_CHANNEL,await process_photo_with_watermark(bot_ref,item["file_id"]))
-            elif item["type"]=="video": await bot_ref.send_video(PUBLIC_CHANNEL,item["file_id"])
-    else: sent=await bot_ref.send_message(PUBLIC_CHANNEL,caption)
-    return sent
+from config import ADMIN_IDS
+from core.market import ListingError, moderate, send_for_review
+from core.utils import format_prices
+from db.ads import get_ad
+from db.catalog import catalog
 
-@router.callback_query(F.data.startswith("approve:"))
-async def approve(c):
-    if c.from_user.id not in ADMIN_IDS: await c.answer("⛔ Нет прав",show_alert=True); return
-    try:i=int(c.data.split(":")[1])
-    except: await c.answer("Ошибка",show_alert=True); return
-    ad=await get_ad(i)
-    if not ad or ad["status"]!="pending": await c.answer("Заявка уже обработана.",show_alert=True); return
-    if not PUBLIC_CHANNEL: await c.answer("PUBLIC_CHANNEL не настроен",show_alert=True); return
-    if not await claim_pending(i): await c.answer("Заявку уже взял другой администратор.",show_alert=True); return
-    try: sent=await send_channel_ad(ad)
-    except Exception:
-        logging.exception("publish failed"); await set_status(i,"pending"); await c.answer("Ошибка публикации. Заявка возвращена в ожидание.",show_alert=True); return
-    await set_published(i,sent.message_id); link=make_post_link(PUBLIC_CHANNEL,sent.message_id)
-    await write_log(bot_ref,c.from_user.id,"APPROVE",f"Товар #{ad['product_number']} опубликован")
+router = Router()
+
+
+@router.callback_query(F.data.startswith("queue:"))
+async def queue(c):
+    if c.from_user.id not in ADMIN_IDS:
+        return await c.answer("Нет доступа", show_alert=True)
+    page = int(c.data.split(":")[1])
+    ads, total = await catalog(c.from_user.id, scope="queue", limit=8, offset=page * 8)
+    rows = [[InlineKeyboardButton(
+        text=f"#{ad['product_number']} · {ad['game'][:26]} · {format_prices(ad)}",
+        callback_data=f"review:{ad['id']}"
+    )] for ad in ads]
+    nav = []
+    if page:
+        nav.append(InlineKeyboardButton(text="← Назад", callback_data=f"queue:{page-1}"))
+    if (page+1)*8 < total:
+        nav.append(InlineKeyboardButton(text="Далее →", callback_data=f"queue:{page+1}"))
+    if nav:
+        rows.append(nav)
+    rows.append([InlineKeyboardButton(text="Админ-панель", callback_data="admin_panel")])
+    await c.message.edit_text(
+        f"📥 <b>Очередь модерации · {total}</b>\n\n"
+        + ("Выбери заявку для проверки." if ads else "Здесь больше нет заявок."),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await c.answer()
+
+
+@router.callback_query(F.data.startswith("review:"))
+async def review(c):
+    if c.from_user.id not in ADMIN_IDS:
+        return await c.answer("Нет доступа", show_alert=True)
+    ad = await get_ad(int(c.data.split(":")[1]))
+    if not ad or ad["status"] != "pending":
+        return await c.answer("Заявка уже обработана", show_alert=True)
+    await c.answer()
+    await send_for_review(c.bot, c.from_user.id, ad)
+
+
+@router.callback_query(F.data.startswith("approve:") | F.data.startswith("reject:"))
+async def decision(c):
+    action, raw_id = c.data.split(":", 1)
+    if not raw_id.isdecimal():
+        return await c.answer("Неверный номер заявки", show_alert=True)
+    try:
+        text = await moderate(c.bot, c.from_user.id, int(raw_id), approve=action == "approve")
+    except ListingError as exc:
+        return await c.answer(str(exc), show_alert=True)
+    await c.answer()
     await c.message.edit_reply_markup(reply_markup=None)
-    await c.message.answer(f"✅ <b>Товар #{ad['product_number']} опубликован.</b>"+(f'\n🔎 <a href="{link}">Открыть пост</a>' if link else ""))
-    try: await bot_ref.send_message(ad["user_id"],f"✅ <b>Товар #{ad['product_number']} одобрен и опубликован!</b>"+(f'\n🔎 <a href="{link}">Открыть объявление</a>' if link else ""))
-    except Exception: logging.exception("seller notify failed")
-    await c.answer("Опубликовано")
-
-@router.callback_query(F.data.startswith("reject:"))
-async def reject(c):
-    if c.from_user.id not in ADMIN_IDS: await c.answer("⛔ Нет прав",show_alert=True); return
-    try:i=int(c.data.split(":")[1])
-    except: await c.answer("Ошибка",show_alert=True); return
-    ad=await get_ad(i)
-    if not ad or ad["status"] not in ("pending","publishing"): await c.answer("Заявка уже обработана.",show_alert=True); return
-    await set_status(i,"rejected"); await write_log(bot_ref,c.from_user.id,"REJECT",f"Товар #{ad['product_number']}")
-    await c.message.edit_reply_markup(reply_markup=None); await c.message.answer(f"❌ <b>Товар #{ad['product_number']} отклонён.</b>")
-    try: await bot_ref.send_message(ad["user_id"],f"❌ <b>Ваш товар #{ad['product_number']} отклонён.</b>")
-    except Exception: pass
-    await c.answer("Отклонено")
+    await c.message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📥 Очередь", callback_data="queue:0")]
+    ]))

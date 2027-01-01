@@ -197,6 +197,10 @@ async def order_ad(c, state):
 
     payment = ad["payment"]
 
+    if payment == "external":
+        await c.answer("Для этой валюты свяжись с продавцом.", show_alert=True)
+        return
+
     methods = marketplace_payment_methods(
         payment
     )

@@ -15,11 +15,14 @@ async def admin_stats(callback: CallbackQuery):
         return
 
     s = await get_stats()
+    week = [d["count"] for d in s["week"]]
     text = (
         "📊 <b>СТАТИСТИКА</b>\n\n"
         f"👤 Пользователей: <b>{s['users']}</b>\n"
         f"📦 Всего объявлений: <b>{s['ads']}</b>\n"
         f"⏳ На модерации: <b>{s['pending']}</b>\n"
+        f"📈 Заявок за 7 дней: <b>{sum(week)}</b> (сегодня {week[-1]})\n"
+        f"❌ Отклонено: <b>{s['rejected']}</b>\n"
         f"🟢 Опубликовано: <b>{s['published']}</b>\n"
         f"💰 Продано: <b>{s['sold']}</b>\n"
         f"⚫ Снято: <b>{s['removed']}</b>\n"

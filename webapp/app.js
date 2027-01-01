@@ -1,401 +1,530 @@
+"use strict";
 
-(() => {
-  const tg = window.Telegram?.WebApp;
+const tg = window.Telegram?.WebApp;
+const $ = id => document.getElementById(id);
+const initData = tg?.initData;
+const headers = { "X-Telegram-Init-Data": initData || "" };
+const kinds = { account: "Аккаунт", currency: "Валюта", service: "Услуга", other: "Другое" };
+const statuses = {
+  pending: "На проверке", publishing: "Публикуется", published: "В продаже",
+  rejected: "Отклонено", removed: "Снято", sold: "Продано", error: "Ошибка"
+};
+const lists = {
+  home: ["listings", "Объявления"], favorites: ["favorites", "Сохранено"],
+  mine: ["my-listings", "Все статусы"], admin: ["admin/queue", "Очередь"]
+};
+const form = $("listingForm");
+const filter = $("filters");
+const dialog = $("detail");
+const perPage = 12;
+let view = "home", previous = "home", page = 0, me;
+let kind = "", range = {}, generation = 0;
+let loading, searchTimer, toastTimer;
+let cardUrls = [], detailUrls = [], previewUrls = [];
 
-  tg?.ready();
-  tg?.expand();
+function el(tag, className = "", text = "") {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
 
-  const $ = (id) => document.getElementById(id);
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS(svg.namespaceURI, "use");
+  use.setAttribute("href", "#" + name);
+  svg.setAttribute("aria-hidden", "true");
+  svg.append(use);
+  return svg;
+}
 
-  const views = ["home", "listings", "profile", "admin", "form"];
-
-  const initData = tg?.initData || "";
-
-  let submitting = false;
-
-  // -----------------------------
-  // УВЕДОМЛЕНИЯ
-  // -----------------------------
-
-  function toast(message) {
-    const el = $("toast");
-
-    if (!el) {
-      console.log(message);
-      return;
-    }
-
-    el.textContent = message;
-    el.classList.add("show");
-
-    setTimeout(() => {
-      el.classList.remove("show");
-    }, 3500);
-  }
-
-  // -----------------------------
-  // API ЗАПРОСЫ
-  // -----------------------------
-
-  async function api(path, options = {}) {
-    const response = await fetch(path, {
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        "X-Telegram-Init-Data": initData,
-        ...(options.headers || {})
-      }
-    });
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(
-        data.error || `Ошибка сервера: ${response.status}`
-      );
-    }
-
-    return data;
-  }
-
-  // -----------------------------
-  // ПЕРЕКЛЮЧЕНИЕ ЭКРАНОВ
-  // -----------------------------
-
-  function showView(name) {
-    views.forEach(view => {
-      $(view + "View")?.classList.toggle(
-        "hidden",
-        view !== name
-      );
-    });
-
-    document.querySelectorAll(".tab").forEach(tab => {
-      tab.classList.toggle(
-        "active",
-        tab.dataset.view === name
-      );
-    });
-  }
-
-  document.querySelectorAll(".tab").forEach(tab => {
-    tab.addEventListener("click", () => {
-      showView(tab.dataset.view);
-    });
-  });
-
-  $("startListing")?.addEventListener("click", () => {
-    showView("form");
-  });
-
-  $("newListing")?.addEventListener("click", () => {
-    showView("form");
-  });
-
-  $("closeForm")?.addEventListener("click", () => {
-    showView("home");
-  });
-
-  // -----------------------------
-  // ПРОФИЛЬ TELEGRAM
-  // -----------------------------
-
-  const user = tg?.initDataUnsafe?.user;
-
-  if (user) {
-    if ($("profileName")) {
-      $("profileName").textContent =
-        [user.first_name, user.last_name]
-          .filter(Boolean)
-          .join(" ") || "SMDC Seller";
-    }
-
-    if ($("profileId")) {
-      $("profileId").textContent =
-        "Telegram ID: " + user.id;
-    }
-  }
-
-  // -----------------------------
-  // ОТОБРАЖЕНИЕ ОБЪЯВЛЕНИЙ
-  // -----------------------------
-
-  function renderListings(items) {
-    const box = $("listingList");
-
-    if (!box) return;
-
-    box.innerHTML = "";
-
-    if (!Array.isArray(items) || items.length === 0) {
-      box.className = "empty-state";
-      box.textContent =
-        "Пока нет опубликованных объявлений.";
-
-      return;
-    }
-
-    box.className = "";
-
-    items.forEach(item => {
-      const card = document.createElement("article");
-      card.className = "listing-card";
-
-      const title = document.createElement("b");
-      title.textContent = item.title;
-
-      const description = document.createElement("p");
-      description.textContent = item.description || "";
-
-      const meta = document.createElement("small");
-      meta.textContent =
-        `${item.price} ${item.currency}`;
-
-      card.append(title, description, meta);
-
-      box.appendChild(card);
-    });
-  }
-
-  // -----------------------------
-  // ЗАГРУЗКА КАТАЛОГА
-  // -----------------------------
-
-  async function loadListings() {
+function button(label, fn, className = "") {
+  const b = el("button", className, label);
+  b.type = "button";
+  b.onclick = async () => {
+    b.disabled = true;
     try {
-      const items = await api("/api/listings");
+      await fn(b);
+    } catch (e) {
+      if (dialog.open) $("actionError").textContent = e.message;
+      else toast(e.message);
+    } finally { b.disabled = false; }
+  };
+  return b;
+}
 
-      renderListings(items);
+function telegramLink(label, url) {
+  const a = el("a", "primary", label);
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
 
-      if ($("homeCount")) {
-        $("homeCount").textContent = items.length;
-      }
+function toast(message) {
+  clearTimeout(toastTimer);
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3500);
+}
 
-    } catch (error) {
-      console.error("Ошибка загрузки объявлений:", error);
-      toast("Ошибка каталога: " + error.message);
+async function api(path, body, signal) {
+  const options = { headers: { ...headers }, signal };
+  if (body) {
+    options.method = "POST";
+    if (body instanceof FormData) options.body = body;
+    else {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
     }
   }
+  const response = await fetch("/api/" + path, options);
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error || "Ошибка сервера. Попробуй ещё раз.");
+  return { data, total: Number(response.headers.get("X-Total-Count")) };
+}
 
-  // -----------------------------
-  // ОЧЕРЕДЬ МОДЕРАЦИИ
-  // -----------------------------
+function empty(symbol, title, description, label, action) {
+  const block = el("div", "panel empty");
+  block.append(icon(symbol), el("b", "", title), el("p", "", description));
+  if (label) block.append(button(label, action));
+  return block;
+}
 
-  async function loadAdminQueue() {
-    try {
-      const items = await api("/api/admin/queue");
+function resetUrls(urls) {
+  urls.forEach(url => URL.revokeObjectURL(url));
+  return [];
+}
 
-      $("adminTab")?.classList.remove("hidden");
+async function showMedia(placeholder, item, index, thumb = false) {
+  const urls = thumb ? cardUrls : detailUrls;
+  try {
+    const response = await fetch(
+      `/api/listings/${item.id}/media/${index}${thumb ? "?thumb=1" : ""}`,
+      { headers, signal: loading?.signal }
+    );
+    if (!response.ok) throw new Error();
+    const blob = await response.blob();
+    if (!placeholder.isConnected || urls !== (thumb ? cardUrls : detailUrls)) return;
+    const video = item.media[index] === "video";
+    const file = el(video ? "video" : "img");
+    file.src = URL.createObjectURL(blob);
+    urls.push(file.src);
+    if (video) { file.controls = true; file.playsInline = true; }
+    else file.alt = thumb ? "" : item.title;
+    if (thumb) placeholder.prepend(file);
+    else placeholder.replaceWith(file);
+  } catch {
+    if (!thumb) placeholder.textContent = "Вложение недоступно. Проверь в боте.";
+  }
+}
 
-      const box = $("adminQueue");
-
-      if (!box) return;
-
-      box.innerHTML = "";
-
-      if (!Array.isArray(items) || items.length === 0) {
-        box.textContent =
-          "Новых объявлений на проверке нет.";
-
-        return;
-      }
-
-      items.forEach(item => {
-        const card = document.createElement("article");
-        card.className = "listing-card";
-
-        const title = document.createElement("b");
-        title.textContent = item.title;
-
-        const description = document.createElement("p");
-        description.textContent =
-          item.description || "Без описания";
-
-        const meta = document.createElement("small");
-
-        meta.textContent =
-          `${item.price} ${item.currency} · Telegram ID: ${item.user_id}`;
-
-        const approve = document.createElement("button");
-
-        approve.textContent = "Одобрить";
-
-        approve.addEventListener("click", () => {
-          moderate(item.id, "approved");
-        });
-
-        const reject = document.createElement("button");
-
-        reject.textContent = "Отклонить";
-
-        reject.addEventListener("click", () => {
-          moderate(item.id, "rejected");
-        });
-
-        card.append(
-          title,
-          description,
-          meta,
-          approve,
-          reject
-        );
-
-        box.appendChild(card);
-      });
-
-    } catch (error) {
-      $("adminTab")?.classList.add("hidden");
-
-      console.error(
-        "Ошибка загрузки админки:",
-        error
-      );
-
-      toast("Ошибка админки: " + error.message);
+const observer = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (entry.isIntersecting) {
+      observer.unobserve(entry.target);
+      showMedia(entry.target, entry.target.item, 0, true);
     }
   }
+}, { rootMargin: "100px" });
 
-  // -----------------------------
-  // МОДЕРАЦИЯ ОБЪЯВЛЕНИЙ
-  // -----------------------------
+const stars = rating => "★ " + Number(rating).toFixed(1).replace(".", ",");
+const price = item => item.price_label.replaceAll("⭐", "★");
+const seller = item => item.username ? "@" + item.username.replace(/^@/, "") : "Продавец";
+const post = item => "listings/" + item.id;
 
-  async function moderate(id, status) {
-    try {
-      await api(
-        `/api/admin/listings/${id}/moderate`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            status: status
-          })
-        }
-      );
-
-      if (status === "approved") {
-        toast("Объявление опубликовано!");
-      } else {
-        toast("Объявление отклонено.");
-      }
-
-      await loadAdminQueue();
-      await loadListings();
-
-    } catch (error) {
-      console.error("Ошибка модерации:", error);
-      toast("Не удалось выполнить модерацию: " + error.message);
-    }
+function renderCard(item) {
+  const card = el("article", "card");
+  const open = button("", () => showDetail(item), "open");
+  const type = Object.hasOwn(kinds, item.kind) ? item.kind : "other";
+  const cover = el("span", "cover " + type);
+  cover.append(icon(type));
+  if (item.media[0] === "photo") {
+    cover.item = item;
+    observer.observe(cover);
   }
+  const media = item.media[0] === "video" ? "▶ " : "";
+  cover.append(el("small", "", media + kinds[type]));
+  const copy = el("span", "copy");
+  const meta = el("small", "", "#" + item.number);
+  if (view === "home" || view === "favorites") {
+    meta.append(el("span", "rating", "  ·  " + stars(item.rating)));
+  } else meta.append(el("span", "status " + item.status, " · " + (statuses[item.status] || item.status)));
+  copy.append(meta, el("b", "", item.title), el("strong", "", price(item)));
+  open.append(cover, copy);
+  card.append(open);
+  if (view === "home" || view === "favorites") {
+    const like = button("", async b => {
+      const result = await api(post(item) + "/favorite", {});
+      item.favorite = result.data.favorite;
+      update();
+      if (view === "favorites" && !item.favorite) await load();
+      toast(item.favorite ? "Добавлено в избранное" : "Убрано из избранного");
+    }, "like");
+    function update() {
+      like.setAttribute("aria-pressed", String(item.favorite));
+      like.setAttribute("aria-label", item.favorite ? "Убрать из избранного" : "В избранное");
+    }
+    like.append(icon("heart"));
+    update();
+    card.append(like);
+  }
+  return card;
+}
 
-  // -----------------------------
-  // СОЗДАНИЕ ОБЪЯВЛЕНИЯ
-  // -----------------------------
+function showDetail(item) {
+  const body = $("detailBody");
+  $("detailTitle").textContent = "#" + item.number + " · " + (kinds[item.kind] || "Другое");
+  $("actionError").textContent = "";
+  body.replaceChildren();
+  if (item.media.length) {
+    const gallery = el("div", "gallery");
+    item.media.forEach((type, i) => {
+      const target = button(type === "video" ? "▶ Загрузить видео" : "Загрузка фото…",
+                            b => showMedia(b, item, i));
+      gallery.append(target);
+      if (type !== "video") showMedia(target, item, i);
+    });
+    body.append(gallery);
+    if (item.media.length > 1) body.append(el("small", "", "Листай вложения → " + item.media.length));
+  }
+  body.append(el("h2", "", item.title), el("strong", "", price(item)));
+  if (item.tokens) body.append(el("b", "", "Токенов: " + item.tokens));
+  const date = new Date(item.created_at * 1000).toLocaleDateString("ru-RU");
+  body.append(el("small", "status " + item.status, (statuses[item.status] || item.status) + " · " + date),
+              el("p", "", item.description), el("b", "", seller(item) + "  ·  " + stars(item.rating)));
+  if (item.review_note) body.append(el("p", "", "Причина отклонения: " + item.review_note));
+  if (item.link?.startsWith("https://t.me/")) body.append(telegramLink("Открыть пост в канале", item.link));
 
-  $("listingForm")?.addEventListener(
-    "submit",
-    async event => {
-      event.preventDefault();
-
-      if (submitting) return;
-
-      if (!initData) {
-        toast("Открой Mini App через Telegram.");
-        return;
-      }
-
-      const form = event.currentTarget;
-
-      const data = Object.fromEntries(
-        new FormData(form).entries()
-      );
-
-      const title = String(data.title || "").trim();
-      const description =
-        String(data.description || "").trim();
-
-      const price = Number(data.price);
-      const currency = String(data.currency || "₽");
-
-      if (!title) {
-        toast("Введите название объявления.");
-        return;
-      }
-
-      if (!Number.isFinite(price) || price <= 0) {
-        toast("Введите корректную цену.");
-        return;
-      }
-
-      submitting = true;
-
-      const submitButton = form.querySelector(
-        'button[type="submit"], input[type="submit"]'
-      );
-
-      if (submitButton) {
-        submitButton.disabled = true;
-      }
-
+  if (view === "admin") {
+    body.append(el("small", "", "Telegram ID " + item.user_id + " · " + item.contact));
+    const label = el("label", "reason", "Причина отказа (необязательно)");
+    const note = el("textarea");
+    note.maxLength = 200;
+    label.append(note);
+    const actions = el("div", "split");
+    async function decide(status) {
+      actions.inert = true;
       try {
-        const result = await api("/api/listings", {
-          method: "POST",
+        await api("admin/listings/" + item.id + "/moderate", { status, note: note.value.trim() });
+        dialog.close();
+        toast(status === "approved" ? "Опубликовано" : "Отклонено");
+        await load();
+      } finally { actions.inert = false; }
+    }
+    actions.append(button("Отклонить", () => decide("rejected")),
+                   button("Одобрить", () => decide("approved"), "primary"));
+    body.append(label, actions);
+  } else if (item.status === "published" && item.mine) {
+    body.append(button("Отметить проданным", b => {
+      const confirm = button("Да, продано", async () => {
+        await api(post(item) + "/sold", {});
+        dialog.close();
+        toast("Товар скрыт из каталога");
+        await load();
+      }, "primary");
+      b.replaceWith(el("p", "", "Убрать товар из продажи?"), confirm);
+    }));
+  } else if (item.status === "published") {
+    body.append(button("Связаться с продавцом", async b => {
+      const { data } = await api(post(item) + "/contact");
+      const match = data.contact.match(/^(?:@|https:\/\/t\.me\/)([\w]{5,32}(?:\/\d+)?)$/i);
+      b.replaceWith(match ? telegramLink("Открыть Telegram ↗", "https://t.me/" + match[1])
+                          : el("p", "", "Контакт: " + data.contact));
+    }, "primary"));
+  }
+  dialog.showModal();
+  dialog.scrollTop = 0;
+  syncBack();
+}
 
-          body: JSON.stringify({
-            title: title,
-            description: description,
-            price: price,
-            currency: currency
-          })
-        });
+function metrics(p, map) {
+  const block = el("div", "metrics");
+  for (const [field, title] of Object.entries(map)) {
+    const stat = el("div", "stat");
+    stat.append(el("small", "", title), el("b", "", p[field]));
+    block.append(stat);
+  }
+  return block;
+}
 
-        if (!result.success) {
-          throw new Error(
-            result.error || "Сервер не подтвердил создание."
-          );
-        }
+function renderProfile(p) {
+  const info = el("div", "profile panel");
+  const name = el("div");
+  name.append(el("b", "", p.name), el("small", "", "Telegram ID " + p.telegram_id),
+              el("span", "rating", stars(p.rating) + " / 5"),
+              el("small", "", p.rating_count ? "Оценка администрации" : "Стартовая оценка"));
+  info.append(el("span", "avatar", Array.from(p.name)[0].toUpperCase()), name);
+  const stats = metrics(p, {
+    ads: "Объявления", published: "В продаже", pending: "На проверке", sold: "Продано",
+    completed: "Заказы выполнены", favorites: "Избранное", referrals: "Приглашено"
+  });
+  const badges = el("div", "panel");
+  for (const a of p.achievements) {
+    const row = el("div", "badge" + (a.earned ? " earned" : ""));
+    const title = el("div");
+    title.append(el("b", "", a.name), el("small", "", (a.earned ? "Получено · " : "") + a.description));
+    row.append(icon("reward"), title);
+    badges.append(row);
+  }
+  $("profileBody").replaceChildren(info, stats, el("h3", "", "Достижения"), badges);
+}
 
-        form.reset();
+function renderStats(p) {
+  const chart = el("div", "panel");
+  const series = el("div", "chart");
+  const max = Math.max(1, ...p.week.map(d => d.count));
+  for (const day of p.week) {
+    const bar = el("div");
+    const fill = el("i");
+    fill.style.height = Math.max(2, 78 * day.count / max) + "px";
+    bar.append(el("b", "", day.count), fill, el("small", "", day.date.slice(5).split("-").reverse().join(".")));
+    series.append(bar);
+  }
+  chart.append(el("b", "", "Заявки за 7 дней · " + p.week.reduce((n, d) => n + d.count, 0)), series);
+  $("analytics").replaceChildren(metrics(p, {
+    pending: "На проверке", published: "В продаже", sold: "Продано", rejected: "Отклонено",
+    users: "Пользователи", complaints: "Открытые жалобы", orders: "Заказы", ads: "Все объявления"
+  }), chart);
+}
 
-        toast(
-          `Объявление №${result.id} отправлено на проверку!`
-        );
+function changePage(next) {
+  page = next;
+  load();
+  $("catalog").scrollIntoView();
+}
 
-        showView("listings");
+function renderList(items, total) {
+  $("count").textContent = total;
+  if (!items.length && page > 0) return changePage(Math.max(0, Math.ceil(total / perPage) - 1));
+  if (!items.length) {
+    const filtered = view === "home" && (kind || $("query").value || Object.keys(range).length);
+    const messages = {
+      home: ["glass", "Пока нет объявлений", "Здесь появятся товары после проверки.", "Выставить товар", () => go("form")],
+      favorites: ["heart", "Пока пусто", "Нажми на сердечко в карточке, чтобы сохранить товар.", "В каталог", () => go("home")],
+      mine: ["bag", "У тебя пока нет объявлений", "Создай первое объявление и отправь его на проверку.", "Создать", () => go("form")],
+      admin: ["shield", "Все заявки проверены", "Когда продавцы добавят товары, они появятся здесь."]
+    };
+    $("cards").append(filtered ? empty("glass", "Ничего не найдено", "Попробуй другой запрос.", "Сбросить всё", resetSearch)
+                               : empty(...messages[view]));
+  } else $("cards").append(...items.map(renderCard));
+  if (total > perPage) {
+    if (page) $("pager").append(button("←", () => changePage(page-1)));
+    $("pager").append(el("small", "", (page+1) + " / " + Math.ceil(total/perPage)));
+    if ((page+1)*perPage < total) $("pager").append(button("→", () => changePage(page+1)));
+  }
+}
 
-        await loadListings();
-        await loadAdminQueue();
-
-      } catch (error) {
-        console.error(
-          "Ошибка отправки объявления:",
-          error
-        );
-
-        toast("Не удалось отправить: " + error.message);
-
-      } finally {
-        submitting = false;
-
-        if (submitButton) {
-          submitButton.disabled = false;
-        }
+async function load() {
+  clearTimeout(searchTimer);
+  const ticket = ++generation;
+  loading?.abort();
+  loading = new AbortController();
+  const signal = loading.signal;
+  observer.disconnect();
+  cardUrls = resetUrls(cardUrls);
+  $("cards").replaceChildren();
+  $("count").textContent = "";
+  $("pager").replaceChildren();
+  $("notice").hidden = true;
+  $("catalog").hidden = !lists[view];
+  $("controls").hidden = view !== "home";
+  $("sortBy").parentElement.hidden = !["home", "favorites"].includes(view);
+  if (view === "form") return;
+  if (!initData) {
+    $("catalog").hidden = true;
+    $("notice").hidden = false;
+    $("notice").textContent = "Открой SMDC Market через Telegram, чтобы увидеть каталог и свой профиль.";
+    return;
+  }
+  const sort = $("sortBy").value;
+  $("groupNote").hidden = !["low","high"].includes(sort) || (view === "home" && range.currency) ||
+                           $("sortBy").parentElement.hidden;
+  if (lists[view]) {
+    $("listTitle").textContent = lists[view][1];
+    $("count").textContent = "…";
+  }
+  try {
+    if (!me || view === "profile") {
+      const {data} = await api("profile", null, signal);
+      if (ticket !== generation) return;
+      me = data;
+      $("adminTab").hidden = !me.is_admin;
+      if (me.support) {
+        $("support").hidden = false;
+        $("support").href = me.support;
       }
     }
-  );
-
-  // -----------------------------
-  // ЗАПУСК MINI APP
-  // -----------------------------
-
-  async function start() {
-    if (!initData) {
-      toast("Открой Mini App через Telegram.");
-      return;
+    if (view === "profile") return renderProfile(me);
+    const q = new URLSearchParams({ limit: perPage, offset: page*perPage });
+    if (view === "home") {
+      q.set("q", $("query").value.trim());
+      q.set("kind", kind);
+      for (const [k,v] of Object.entries(range)) q.set(k,v);
     }
-
-    await loadListings();
-    await loadAdminQueue();
+    if (view === "home" || view === "favorites") q.set("sort", sort);
+    const [result, analytics] = await Promise.all([
+      api(lists[view][0] + "?" + q, null, signal),
+      view === "admin" ? api("admin/stats", null, signal) : null
+    ]);
+    if (ticket !== generation) return;
+    if (analytics) renderStats(analytics.data);
+    renderList(result.data, result.total);
+  } catch (error) {
+    if (signal.aborted) return;
+    $("count").textContent = "";
+    $("notice").hidden = false;
+    $("notice").replaceChildren(el("p", "", error.message), button("Повторить", load));
   }
+}
 
-  start();
+function syncBack() {
+  if (dialog.open || view !== "home") tg?.BackButton?.show();
+  else tg?.BackButton?.hide();
+}
 
-})();
+function go(next) {
+  if (next === "admin" && !me?.is_admin) return;
+  if (next === "form" && !initData) return toast("Открой приложение через Telegram");
+  if (next === "form" && view !== next) {
+    previous = view;
+    if (!form.elements.contact.value && me?.username) form.elements.contact.value = "@" + me.username;
+  }
+  view = next;
+  page = 0;
+  document.querySelectorAll(".view").forEach(s => { s.hidden = s.id !== view + "View"; });
+  document.querySelectorAll("nav button").forEach(b => {
+    if (b.dataset.view === view) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  window.scrollTo(0, 0);
+  syncBack();
+  load();
+}
+
+function updateKind(value) {
+  kind = value;
+  document.querySelectorAll("[data-kind]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === kind)));
+}
+
+function toggleFilters(open) {
+  filter.hidden = !open;
+  $("openFilters").setAttribute("aria-expanded", String(open));
+}
+
+function resetSearch() {
+  updateKind("");
+  $("query").value = "";
+  $("sortBy").value = "new";
+  filter.reset();
+}
+
+function syncForm() {
+  const tokens = $("kind").value === "currency";
+  $("tokenField").hidden = !tokens;
+  form.elements.tokens.disabled = !tokens;
+  form.elements.tokens.required = tokens;
+  const unit = form.elements.currency.value;
+  form.elements.price.min = unit === "₽" ? "50" : unit === "⭐" ? "1" : "0.01";
+  form.elements.price.step = unit === "⭐" ? "1" : "0.01";
+  $("priceHint").textContent = unit === "₽" ? "Минимальная цена — 50 ₽." :
+    unit === "⭐" ? "Укажи целое число Stars." : "Об оплате в этой валюте покупатель договаривается с продавцом.";
+}
+
+function preview() {
+  previewUrls = resetUrls(previewUrls);
+  const input = form.elements.media;
+  $("preview").replaceChildren();
+  if (input.files.length > 3 || [...input.files].some(f => !f.size || f.size > 5*1024*1024 ||
+       !["image/jpeg","image/png","video/mp4"].includes(f.type))) {
+    input.value = "";
+    toast("Выбери до трёх JPEG, PNG или MP4 по 5 МБ");
+    return;
+  }
+  for (const file of input.files) {
+    const node = el(file.type === "video/mp4" ? "video" : "img");
+    node.src = URL.createObjectURL(file);
+    previewUrls.push(node.src);
+    $("preview").append(node);
+  }
+}
+
+form.onsubmit = async event => {
+  event.preventDefault();
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  const data = new FormData(form);
+  if (!form.elements.media.files.length) data.delete("media");
+  submit.disabled = true;
+  submit.textContent = "Отправляем…";
+  try {
+    const result = await api("listings", data);
+    form.reset();
+    preview();
+    syncForm();
+    go("mine");
+    toast("Заявка №" + result.data.number + " отправлена на проверку");
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    submit.disabled = false;
+    submit.textContent = "Отправить на проверку";
+  }
+};
+
+form.elements.media.onchange = preview;
+form.elements.kind.onchange = form.elements.currency.onchange = syncForm;
+filter.onsubmit = event => {
+  event.preventDefault();
+  const values = Object.fromEntries([...new FormData(filter)].filter(([,v]) => v));
+  if ((values.min || values.max) && !values.currency) return toast("Выбери валюту");
+  if (values.min && values.max && +values.min > +values.max) return toast("Проверь диапазон цен");
+  range = values;
+  $("openFilters").classList.toggle("on", Boolean(Object.keys(range).length));
+  toggleFilters(false);
+  page = 0;
+  load();
+};
+filter.onreset = () => {
+  range = {};
+  $("openFilters").classList.remove("on");
+  toggleFilters(false);
+  page = 0;
+  load();
+};
+$("openFilters").onclick = () => toggleFilters(filter.hidden);
+$("sortBy").onchange = () => { page = 0; load(); };
+$("query").oninput = () => {
+  clearTimeout(searchTimer);
+  page = 0;
+  searchTimer = setTimeout(load, 260);
+};
+document.querySelectorAll("[data-kind]").forEach(b => {
+  b.onclick = () => { updateKind(b.dataset.kind); page = 0; load(); };
+});
+document.querySelectorAll("[data-view]").forEach(b => { b.onclick = () => go(b.dataset.view); });
+$("closeForm").onclick = () => go(previous);
+$("close").onclick = () => dialog.close();
+dialog.onclose = () => {
+  detailUrls = resetUrls(detailUrls);
+  $("detailBody").replaceChildren();
+  syncBack();
+};
+document.addEventListener("click", e => {
+  const link = e.target.closest("a");
+  if (tg?.openTelegramLink && link?.href.startsWith("https://t.me/")) {
+    e.preventDefault();
+    tg.openTelegramLink(link.href);
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && view !== "form" && !dialog.open) load();
+});
+tg?.ready();
+tg?.expand();
+tg?.BackButton?.onClick(() => {
+  if (dialog.open) dialog.close();
+  else go(view === "form" ? previous : "home");
+});
+syncForm();
+load();

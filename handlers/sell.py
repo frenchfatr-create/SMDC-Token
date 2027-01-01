@@ -1,4 +1,4 @@
-import logging
+import math
 import time
 from html import escape
 
@@ -9,14 +9,14 @@ from aiogram.types import Message, CallbackQuery
 
 from config import ADMIN_IDS, SELL_COOLDOWN_SECONDS
 from core.constants import KIND_NAMES, PAY_NAMES
-from core.utils import moderation_text, format_prices
+from core.utils import format_prices
+from core.market import notify_admins
 from db.ads import create_ad, get_ad, set_status
 from db.users import save_user
 from db.blocks import is_blocked
 from db.logs import write_log
 from keyboards.common import main_menu, cancel_kb
 from keyboards.sell import kind_kb, payment_kb, sell_preview_kb
-from keyboards.admin import admin_kb
 from states.forms import SellForm
 
 
@@ -538,6 +538,9 @@ def _number(
 
     value = float(raw)
 
+    if not math.isfinite(value) or (stars and not value.is_integer()):
+        raise ValueError
+
     if stars:
         value = int(value)
 
@@ -888,49 +891,7 @@ async def submit(
 
         return
 
-    text = moderation_text(
-        ad,
-        len(media)
-    )
-
-    for admin_id in ADMIN_IDS:
-        try:
-
-            await bot_ref.send_message(
-                admin_id,
-                text,
-                reply_markup=admin_kb(
-                    ad_id
-                )
-            )
-
-            # Пока модератору отправляем файлы
-            # отдельными сообщениями.
-            # На следующем файле мы объединим
-            # их в один альбом.
-
-            for item in media:
-
-                if item["type"] == "photo":
-
-                    await bot_ref.send_photo(
-                        admin_id,
-                        item["file_id"]
-                    )
-
-                else:
-
-                    await bot_ref.send_video(
-                        admin_id,
-                        item["file_id"]
-                    )
-
-        except Exception:
-            logging.exception(
-                "Не удалось отправить заявку "
-                "админу %s",
-                admin_id
-            )
+    await notify_admins(bot_ref, ad)
 
     await write_log(
         bot_ref,
@@ -942,7 +903,7 @@ async def submit(
     await state.clear()
 
     await callback.message.edit_text(
-        f"✅ <b>ЗАЯВКА #{ad_id} "
+        f"✅ <b>ЗАЯВКА #{ad['product_number']} "
         f"ОТПРАВЛЕНА НА МОДЕРАЦИЮ!</b>\n\n"
         "Ожидайте решения.",
         reply_markup=main_menu(

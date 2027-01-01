@@ -29,7 +29,7 @@ from handlers import (
 
 from handlers.admin import router as admin_router
 from handlers.admin import (
-    moderation,
+    replace_photo,
     orders,
     product_number,
     blocks,
@@ -62,13 +62,11 @@ async def index(request):
     )
 
 
-async def start_web_server():
-    app = web.Application()
-    
-    from webapp_api import init_db, setup_api
+async def start_web_server(bot):
+    from webapp_api import setup_api
 
-    await init_db()
-    setup_api(app)
+    app = web.Application(client_max_size=16 * 1024 * 1024)
+    setup_api(app, bot)
 
     app.router.add_get("/health", health)
     app.router.add_get("/", index)
@@ -173,9 +171,8 @@ async def main():
     for module in (
         sell,
         buy,
-        price_edit,
         super_mechs,
-        moderation,
+        replace_photo,
         orders,
         product_number,
         blocks,
@@ -231,7 +228,7 @@ async def main():
     try:
 
         # Запуск Mini App
-        web_runner = await start_web_server()
+        web_runner = await start_web_server(bot)
 
         # Запуск Telegram-бота
         await dp.start_polling(bot)

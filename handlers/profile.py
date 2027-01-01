@@ -1,11 +1,13 @@
-from aiogram import Router, F
-from aiogram.types import CallbackQuery
 from html import escape
 
-from db.users import save_user, get_user_rating
-from db.ads import get_user_ads_count, get_user_ads
-from core.constants import KIND_NAMES, STATUS_NAMES
-from core.utils import format_price, rating_text
+from aiogram import Router, F
+from aiogram.types import CallbackQuery, InlineKeyboardButton
+
+from core.constants import STATUS_NAMES
+from core.utils import format_prices, rating_text
+from db.catalog import catalog
+from db.stats import get_profile
+from db.users import save_user
 from keyboards.common import main_menu
 
 router = Router()
@@ -13,42 +15,48 @@ router = Router()
 
 @router.callback_query(F.data == "profile")
 async def profile(callback: CallbackQuery):
-    await save_user(callback.from_user)
-    rating, rating_count = await get_user_rating(callback.from_user.id)
-    count = await get_user_ads_count(callback.from_user.id)
-
-    username = callback.from_user.username or "не указан"
-    text = (
-        "👤 <b>МОЙ ПРОФИЛЬ</b>\n\n"
-        f"ID: <code>{callback.from_user.id}</code>\n"
-        f"Username: @{escape(username)}\n"
-        f"⭐ Рейтинг SMDC: {rating_text(rating)}/5"
+    user = callback.from_user
+    await save_user(user)
+    p = await get_profile(user.id)
+    reputation = "оценка администрации" if p["rating_count"] else "стартовый рейтинг"
+    badges = "\n".join(
+        ("🏅 " + a["name"] if a["earned"] else "▫️ " + a["description"])
+        for a in p["achievements"]
     )
-    if rating_count:
-        text += f" ({rating_count} оценок)"
-    text += f"\n📦 Объявлений: {count}"
-
-    await callback.message.edit_text(text, reply_markup=main_menu(callback.from_user.id))
+    text = (
+        f"👤 <b>{escape(user.full_name)}</b> · <code>{user.id}</code>\n"
+        f"⭐ {rating_text(p['rating'])}/5 · {reputation}\n\n"
+        f"Объявлений: {p['ads']} · На проверке: {p['pending']}\n"
+        f"В продаже: {p['published']} · Продано: {p['sold']}\n"
+        f"Заказов выполнено: {p['completed']}\n"
+        f"В избранном: {p['favorites']} · Приглашено: {p['referrals']}\n\n"
+        f"<b>Достижения</b>\n{badges}"
+    )
+    await callback.message.edit_text(text, reply_markup=main_menu(user.id))
     await callback.answer()
 
 
-@router.callback_query(F.data == "my_ads")
+@router.callback_query((F.data == "my_ads") | F.data.startswith("my_ads:"))
 async def my_ads(callback: CallbackQuery):
-    rows = await get_user_ads(callback.from_user.id)
-
+    page = int(callback.data.partition(":")[2] or 0)
+    uid = callback.from_user.id
+    rows, total = await catalog(uid, scope="mine", limit=8, offset=page*8)
+    parts = [f"📋 <b>Мои объявления · {total}</b>"]
     if not rows:
-        text = "📋 <b>МОИ ОБЪЯВЛЕНИЯ</b>\n\nУ вас пока нет объявлений."
-    else:
-        parts = ["📋 <b>МОИ ОБЪЯВЛЕНИЯ</b>\n"]
-        for row in rows:
-            parts.append(
-                f"📦 <b>Товар #{row['product_number']}</b>\n"
-                f"├ {escape(KIND_NAMES.get(row['kind'], row['kind']))}\n"
-                f"├ {escape(row['game'])}\n"
-                f"├ {format_price(row['price'])}\n"
-                f"└ {STATUS_NAMES.get(row['status'], row['status'])}\n"
-            )
-        text = "\n".join(parts)
-
-    await callback.message.edit_text(text, reply_markup=main_menu(callback.from_user.id))
+        parts.append("У вас пока нет объявлений.")
+    for row in rows:
+        status = STATUS_NAMES.get(row["status"], row["status"])
+        line = f"#{row['product_number']} · {escape(row['game'])}\n{format_prices(row)} · {status}"
+        if row["status"] == "rejected" and row["review_note"]:
+            line += "\nПричина: " + escape(row["review_note"])
+        parts.append(line)
+    kb = main_menu(uid)
+    nav = []
+    if page:
+        nav.append(InlineKeyboardButton(text="← Назад", callback_data=f"my_ads:{page-1}"))
+    if (page+1)*8 < total:
+        nav.append(InlineKeyboardButton(text="Далее →", callback_data=f"my_ads:{page+1}"))
+    if nav:
+        kb.inline_keyboard.insert(0, nav)
+    await callback.message.edit_text("\n\n".join(parts), reply_markup=kb)
     await callback.answer()

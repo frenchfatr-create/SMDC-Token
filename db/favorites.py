@@ -4,6 +4,7 @@ from config import DB_PATH
 
 async def toggle_favorite(user_id,ad_id):
     async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("BEGIN IMMEDIATE")
         cur=await db.execute("SELECT 1 FROM favorites WHERE user_id=? AND ad_id=?",(user_id,ad_id))
         exists=await cur.fetchone()
         if exists:

@@ -1,0 +1,51 @@
+<svg viewBox="0 0 340 190" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="red" x2=".8" y2="1"><stop stop-color="#ff8669"/><stop offset=".34" stop-color="#f63528"/><stop offset="1" stop-color="#6e111b"/></linearGradient>
+    <linearGradient id="steel" x2=".6" y2="1"><stop stop-color="#a9b5c2"/><stop offset=".39" stop-color="#46515e"/><stop offset="1" stop-color="#131a25"/></linearGradient>
+    <linearGradient id="shade"><stop stop-color="#090e18"/><stop offset="1" stop-color="#2a3440"/></linearGradient>
+    <pattern id="grid" width="23" height="23" patternUnits="userSpaceOnUse"><path d="M23 0H0V23" fill="none" stroke="#fff" opacity=".09"/></pattern>
+    <pattern id="slots" width="5" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(18)"><rect width="3" height="3" fill="#060911"/></pattern>
+  </defs>
+  <path fill="url(#grid)" d="M0 0h340v190H0z"/>
+  <path d="M160 0h180v190H56z" fill="#ff3825" opacity=".16"/>
+  <path d="M193 0h147v190H89z" fill="url(#red)"/>
+  <path d="M300 0h18L210 190h-18zm32 0h4L230 190h-4z" fill="#ff8263" opacity=".6"/>
+  <g stroke="#ffb5a2" opacity=".52" fill="none"><path d="M146 0 42 190M155 0 51 190"/><circle cx="212" cy="104" r="84"/><circle cx="212" cy="104" r="76" stroke-dasharray="1 6" stroke-width="6"/><path d="M17 82h7m-3-4v8m271-54h10m-5-5v10M50 24h7m-3-4v8"/></g>
+  <!-- Armoured pilot helmet, three-quarter view -->
+  <g stroke="#0a0e17" stroke-linejoin="round" stroke-width="2.6">
+    <path d="M202 127 103 85 77 94l-19 58 16 40h221l-24-77z" fill="url(#shade)"/>
+    <path d="m139 121-17-47-24-9-12 8 13 43z" fill="url(#steel)"/>
+    <path d="m119 95-14-6-4-10 14 6zm3 10-14-6-2-5 14 6z" fill="#171d27" stroke="none"/>
+    <path d="m131 136-21-26-43-13-32 44 31 16 7 35h110z" fill="url(#red)"/>
+    <path d="m67 97 14 14-21 27-25 3zm16 18 26 8 14 28-55-11z" fill="url(#steel)"/>
+    <path d="m33 144 32 9 5 34-56-20z" fill="url(#shade)"/>
+    <path d="m202 145 22-62 32-19 28 5-12 34z" fill="url(#steel)"/>
+    <path d="m236 110 9-86 7-6-3 93z" fill="#13141f"/>
+    <path d="m150 78 7-28 25-21 33 4 19 14 8 31-10 30-42 45-36-16-16-36z" fill="url(#steel)"/>
+    <path d="m149 76 8-24 26-21 34 3 21 15-28-3-23 13-9 16-19 8z" fill="url(#red)"/>
+    <path d="m144 76 34 1 38-22-13 30-20 23-26 4-20-10z" fill="#101620"/>
+    <path d="m172 76 11-26 21-19-24-2-22 21-11 28z" fill="url(#steel)"/>
+    <path d="m145 76 13-28 24-19-17 26-7 21z" fill="#bcc9cc" stroke="none"/>
+    <path d="m148 86 13 3 36-14-9 18-29 5-13-5z" fill="#ff4727" stroke="#e42716"/>
+    <path d="m148 87 13 3 33-13-11 11-24 6-10-3z" fill="#fff6c1" stroke="none"/>
+    <path d="m135 69-22-43 7 5 30 39 13 8 44-44 17-9-38 49-22 13-22-5z" fill="url(#red)"/>
+    <path d="m118 32 27 38 15 8m4 1 46-44" fill="none" stroke="#ffad85" stroke-width="1.5"/>
+    <path d="m146 98 15 4 26-7 17 27-21 23-27-6-15-24z" fill="url(#steel)"/>
+    <path d="m162 102-8 17 4 20 17 4 4-16z" fill="url(#red)"/>
+    <path d="m167 106 18-8 12 14-19 13z" fill="url(#slots)"/>
+    <path d="m199 86 10-22 19-2 12 11-4 27-16 20-23-1z" fill="#1c2531"/>
+    <path d="M209 72 224 66l8 12-5 28-16 8-8-12z" fill="url(#red)"/>
+    <path d="m213 83 11-7-5 26-11 4z" fill="#181e28"/>
+    <path d="m243 94 32-20 44 8 26 54-41 56H171l-7-28 55-32z" fill="url(#shade)"/>
+    <path d="m220 139 33-49 36-9 48 20 9 49-69 1-52 35-37-23z" fill="url(#red)"/>
+    <path d="m222 137 32-46 36-10-31 34-7 19z" fill="#fa6652"/>
+    <path d="m260 116 31-34 47 19-40-7-9 23z" fill="url(#steel)"/>
+    <path d="m277 155 45-25 23 5v57h-86z" fill="url(#steel)"/>
+    <path d="m282 162 44-23 12 5-10 31-53 20z" fill="url(#slots)"/>
+    <path d="m97 139 10 42 28 14h113l6-24-54-34-37 18-10-4-14-21z" fill="url(#steel)"/>
+    <path d="m96 139 30 13 16 24 14-6 51-22 46 25-27 21H115z" fill="url(#shade)"/>
+    <path d="m128 169 16 14 70-24 10 8-46 26h-40z" fill="url(#red)"/>
+  </g>
+  <path fill="#ffcfaf" d="m85 107 24 6 4 4-27-7zM267 99l-5 9-6 2 6-9zm10-2-5 9-6 2 6-9zM50 167l4 2-1 13-4-1zm5 3 4 1v13l-4-1z"/>
+  <path stroke="#ffbb99" stroke-width="1.5" d="M268 42l20-13M75 71l23-18m192 123 26-14M30 118l18-13m8-47 8-5"/>
+</svg>

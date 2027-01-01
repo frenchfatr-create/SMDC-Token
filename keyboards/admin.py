@@ -41,6 +41,7 @@ def admin_kb(ad_id):
 def admin_panel_kb(logs_on=False):
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [InlineKeyboardButton(text="📥 Очередь модерации", callback_data="queue:0")],
             [
                 InlineKeyboardButton(
                     text="📋 Заказы",

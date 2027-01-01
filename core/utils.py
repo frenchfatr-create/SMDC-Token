@@ -13,6 +13,8 @@ def format_stars(stars):
 
 
 def format_prices(ad):
+    if ad["payment"] == "external":
+        return f"{ad['price']:,.2f} {ad['currency']}".replace(",", " ")
     rub = float(ad["price_rub"] if "price_rub" in ad.keys() else ad["price"] or 0)
     stars = int(ad["price_stars"] if "price_stars" in ad.keys() else 0)
     payment = ad["payment"]
@@ -71,6 +73,9 @@ def moderation_text(ad, media_count):
 def channel_post_text(ad, rating, status_text="Не продан"):
     tokens = int(ad["tokens"] or 0) if "tokens" in ad.keys() else 0
     token_line = f"🪙<b>Количество:</b> {tokens} токенов\n" if tokens else ""
+    description = ad["description"]
+    if ad["media_json"] and ad["media_json"] != "[]" and len(description) > 550:
+        description = description[:550] + "… (полный текст в каталоге)"
     return (
         f"📦<b>Товар #{ad['product_number']} — {escape(KIND_NAMES.get(ad['kind'], ad['kind']))} {KIND_EMOJI.get(ad['kind'], '📦')}</b>\n"
         f"🎮<b>Игра:</b> {escape(ad['game'])}\n"
@@ -79,6 +84,6 @@ def channel_post_text(ad, rating, status_text="Не продан"):
         f"💰<b>Цена:</b> {format_prices(ad)}\n"
         f"💳<b>Способ оплаты:</b> {escape(PAY_NAMES.get(ad['payment'], ad['payment']))}\n\n"
         f"👤<b>Продавец (SMDC {rating_text(rating)}/5):</b> {escape(seller_label(ad))}\n\n"
-        f"📖<b>Информация о товаре:</b> {escape(ad['description'])}\n\n"
+        f"📖<b>Информация о товаре:</b> {escape(description)}\n\n"
         f'🔎<b>Ссылка на пост:</b> <a href="https://t.me/smdcshop">SMDC</a>.'
     )

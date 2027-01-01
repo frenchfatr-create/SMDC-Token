@@ -1,63 +1,32 @@
-
-import os
-import time
-import json
-import hmac
+import asyncio
 import hashlib
-import logging
-
-from pathlib import Path
+import hmac
+import json
+import math
+import time
+from datetime import datetime
+from types import SimpleNamespace
 from urllib.parse import parse_qsl
 
-import aiosqlite
 from aiohttp import web
-from config import BOT_TOKEN
 
-logger = logging.getLogger(__name__)
+from config import (ADMIN_IDS, BOT_TOKEN, PUBLIC_CHANNEL, SUPPORT_URL,
+                    SELL_COOLDOWN_SECONDS)
+from core.constants import KIND_NAMES
+from core.market import ListingError, moderate, notify_admins, sell_listing
+from core.utils import format_prices, make_post_link
+from core.web_media import BOT, SLOTS, USER, AD_ID, get_media, upload
+from db.ads import create_ad, get_ad
+from db.blocks import is_blocked
+from db.catalog import catalog, CURRENCIES, SORTS
+from db.favorites import toggle_favorite
+from db.logs import write_log
+from db.stats import get_profile, get_stats
+from db.users import save_user
+from middlewares.subscription import check_subscriptions
 
-# -----------------------------
-# НАСТРОЙКИ
-# -----------------------------
+SUBMISSIONS = web.AppKey("submissions", dict)
 
-DATA_DIR = Path(os.getenv("DATA_DIR", "/app/data"))
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-DB_PATH = DATA_DIR / "webapp_market.db"
-
-ADMIN_IDS = {
-    int(value.strip())
-    for value in os.getenv("ADMIN_IDS", "").split(",")
-    if value.strip().isdigit()
-}
-
-# -----------------------------
-# БАЗА ДАННЫХ
-# -----------------------------
-
-async def init_db():
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS listings (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                username TEXT,
-                title TEXT NOT NULL,
-                description TEXT NOT NULL,
-                price REAL NOT NULL,
-                currency TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending',
-                created_at INTEGER NOT NULL
-            )
-        """)
-
-        await db.commit()
-
-    logger.info("WebApp database initialized")
-
-
-# -----------------------------
-# TELEGRAM AUTH
-# -----------------------------
 
 def verify_telegram_data(init_data):
     if not init_data or not BOT_TOKEN:
@@ -106,7 +75,7 @@ def verify_telegram_data(init_data):
 
         user = json.loads(values.get("user", "{}"))
 
-        if not isinstance(user.get("id"), int):
+        if not isinstance(user, dict) or type(user.get("id")) is not int or user["id"] <= 0:
             return None
 
         return user
@@ -117,325 +86,236 @@ def verify_telegram_data(init_data):
 
 @web.middleware
 async def telegram_auth(request, handler):
-    if request.path == "/health":
-        return await handler(request)
-
     if not request.path.startswith("/api/"):
         return await handler(request)
-
-    init_data = request.headers.get(
-        "X-Telegram-Init-Data", ""
-    )
-
-    user = verify_telegram_data(init_data)
-
-    if not user:
-        return web.json_response(
-            {"error": "Ошибка авторизации Telegram"},
-            status=401
-        )
-
-    request["tg_user"] = user
-
-    return await handler(request)
-
-
-# -----------------------------
-# АДМИНИСТРАТОР
-# -----------------------------
-
-def is_admin(request):
-    return request["tg_user"]["id"] in ADMIN_IDS
+    try:
+        user = verify_telegram_data(request.headers.get("X-Telegram-Init-Data", ""))
+        if not user:
+            raise ListingError("Открой Mini App заново через Telegram", 401)
+        request[USER] = user
+        if request.path.startswith("/api/admin/") and request.path != "/api/admin/status":
+            if user["id"] not in ADMIN_IDS:
+                raise ListingError("Нет доступа", 403)
+        if "listing_id" in request.match_info:
+            request[AD_ID] = int(request.match_info["listing_id"])
+        response = await handler(request)
+    except ListingError as exc:
+        response = web.json_response({"error": str(exc)}, status=exc.status)
+    except (ValueError, TypeError, OverflowError):
+        response = web.json_response({"error": "Проверь данные запроса"}, status=400)
+    except web.HTTPRequestEntityTooLarge:
+        response = web.json_response({"error": "Слишком большой файл"}, status=413)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 async def admin_status(request):
+    uid = request[USER]["id"]
+    return web.json_response({"is_admin": uid in ADMIN_IDS, "telegram_id": uid})
+
+
+async def profile(request):
+    user = request[USER]
+    uid = user["id"]
+    name = " ".join(filter(None, (user.get("first_name"), user.get("last_name"))))
     return web.json_response({
-        "is_admin": is_admin(request),
-        "telegram_id": request["tg_user"]["id"]
+        **await get_profile(uid), "name": name or user.get("username") or "Участник SMDC",
+        "telegram_id": uid, "username": user.get("username"), "is_admin": uid in ADMIN_IDS,
+        "support": SUPPORT_URL,
     })
 
 
-# -----------------------------
-# ФОРМАТИРОВАНИЕ
-# -----------------------------
+def serialize(ad, uid):
+    stars = ad["payment"] == "stars"
+    item = {
+        "id": ad["id"], "number": ad["product_number"], "title": ad["game"],
+        "username": ad["username"], "kind": ad["kind"], "description": ad["description"],
+        "tokens": ad["tokens"], "price_label": format_prices(ad),
+        "price": ad["price_stars"] if stars else ad["price"],
+        "currency": "⭐" if stars else ad["currency"], "stars": ad["price_stars"],
+        "status": ad["status"], "created_at": int(datetime.fromisoformat(ad["created_at"]).timestamp()),
+        "rating": ad["seller_rating"], "favorite": bool(ad["favorite"]),
+        "mine": ad["user_id"] == uid,
+        "media": [m["type"] for m in json.loads(ad["media_json"])],
+        "link": make_post_link(PUBLIC_CHANNEL, ad["published_message_id"])
+                if ad["published_message_id"] else None,
+    }
+    if uid in ADMIN_IDS or item["mine"]:
+        item.update(user_id=ad["user_id"], review_note=ad["review_note"], contact=ad["contact"])
+    return item
 
-def row_to_dict(row):
+
+def price_bound(raw):
+    if not raw:
+        return None
+    value = float(raw)
+    if not 0 <= value <= 100_000_000:
+        raise ListingError("Проверь диапазон цен", 400)
+    return value
+
+
+async def listings(request):
+    uid = request[USER]["id"]
+    q = request.query
+    scope = {"/api/my-listings": "mine", "/api/admin/queue": "queue",
+             "/api/favorites": "favorites"}.get(request.path, "public")
+    kind, sort = q.get("kind", ""), q.get("sort", "new")
+    text, currency = q.get("q", "").strip(), q.get("currency", "")
+    limit, offset = int(q.get("limit", 12)), int(q.get("offset", 0))
+    low, high = price_bound(q.get("min")), price_bound(q.get("max"))
+    if (kind and kind not in KIND_NAMES or sort not in SORTS or len(text) > 100 or
+            currency and currency not in CURRENCIES or not 1 <= limit <= 50 or
+            not 0 <= offset <= 10_000_000):
+        raise ListingError("Проверь параметры поиска", 400)
+    if (low is not None or high is not None) and not currency:
+        raise ListingError("Выбери валюту для фильтра по цене", 400)
+    if low is not None and high is not None and low > high:
+        raise ListingError("Минимальная цена выше максимальной", 400)
+    rows, total = await catalog(uid, scope=scope, kind=kind, search=text,
+                                currency=currency, sort=sort, minimum=low, maximum=high,
+                                limit=limit, offset=offset)
+    return web.json_response([serialize(row, uid) for row in rows],
+                             headers={"X-Total-Count": str(total)})
+
+
+def fields(data, user):
+    title = data.get("title", "")
+    description = data.get("description", "")
+    kind = data.get("kind", "account")
+    currency = data.get("currency", "₽")
+    if not isinstance(title, str) or not 1 <= len(title.strip()) <= 80:
+        raise ListingError("Название должно содержать от 1 до 80 символов", 400)
+    if not isinstance(description, str) or not 1 <= len(description.strip()) <= 2000:
+        raise ListingError("Добавь описание до 2000 символов", 400)
+    if currency not in CURRENCIES or kind not in KIND_NAMES:
+        raise ListingError("Проверь категорию и валюту", 400)
+    price = float(str(data.get("price", "")).replace(",", "."))
+    if not 0.01 <= price <= 10_000_000 or price != round(price, 2):
+        raise ListingError("Проверь цену. Допустимо до двух знаков после запятой", 400)
+    if currency == "₽" and price < 50:
+        raise ListingError("Минимальная цена — 50 ₽", 400)
+    if currency == "⭐" and not price.is_integer():
+        raise ListingError("Укажи целое число Stars", 400)
+    tokens = int(str(data.get("tokens", 0))) if kind == "currency" else 0
+    if kind == "currency" and not 1 <= tokens <= 7500:
+        raise ListingError("Укажи от 1 до 7500 токенов", 400)
+    contact = data.get("contact") or ("@" + user["username"] if user.get("username") else "")
+    if not isinstance(contact, str) or not 1 <= len(contact.strip()) <= 100:
+        raise ListingError("Добавь контакт для связи", 400)
     return {
-        "id": row[0],
-        "user_id": row[1],
-        "username": row[2],
-        "title": row[3],
-        "description": row[4],
-        "price": row[5],
-        "currency": row[6],
-        "status": row[7],
-        "created_at": row[8]
+        "game": title.strip(), "description": description.strip(), "kind": kind,
+        "contact": contact.strip(), "tokens": tokens,
+        "currency": currency if currency != "⭐" else "₽",
+        "price": price if currency != "⭐" else 0,
+        "price_stars": int(price) if currency == "⭐" else 0,
+        "payment": {"⭐": "stars", "₽": "card"}.get(currency, "external"),
     }
 
 
-# -----------------------------
-# ПУБЛИЧНЫЕ ОБЪЯВЛЕНИЯ
-# -----------------------------
+async def read_json(request):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise ListingError("Нужен JSON-объект", 400)
+    return body
 
-async def get_listings(request):
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("""
-            SELECT * FROM listings
-            WHERE status = 'approved'
-            ORDER BY id DESC
-        """)
-
-        rows = await cursor.fetchall()
-
-    return web.json_response([
-        row_to_dict(row) for row in rows
-    ])
-
-
-# -----------------------------
-# МОИ ОБЪЯВЛЕНИЯ
-# -----------------------------
-
-async def get_my_listings(request):
-    user_id = request["tg_user"]["id"]
-
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("""
-            SELECT * FROM listings
-            WHERE user_id = ?
-            ORDER BY id DESC
-        """, (user_id,))
-
-        rows = await cursor.fetchall()
-
-    return web.json_response([
-        row_to_dict(row) for row in rows
-    ])
-
-
-# -----------------------------
-# СОЗДАНИЕ ОБЪЯВЛЕНИЯ
-# -----------------------------
 
 async def create_listing(request):
-    user = request["tg_user"]
-
+    bot = request.app[BOT]
+    user = request[USER]
+    uid = user["id"]
+    if not ADMIN_IDS:
+        raise ListingError("Модерация пока не настроена", 503)
+    if await is_blocked(uid):
+        raise ListingError("Вам запрещено выставлять товары", 403)
+    recent = request.app[SUBMISSIONS]
+    now = time.monotonic()
+    for key in list(recent):
+        if recent[key] <= now:
+            del recent[key]
+    if uid in recent:
+        raise ListingError("Подожди перед следующей заявкой", 429)
+    recent[uid] = math.inf
+    saved = False
     try:
-        data = await request.json()
-
-        title = str(
-            data.get("title", "")
-        ).strip()
-
-        description = str(
-            data.get("description", "")
-        ).strip()
-
-        price = float(data.get("price", 0))
-
-        currency = str(
-            data.get("currency", "₽")
-        )
-
-        if not title or len(title) > 80:
-            return web.json_response(
-                {"error": "Название должно содержать от 1 до 80 символов"},
-                status=400
-            )
-
-        if len(description) > 2000:
-            return web.json_response(
-                {"error": "Описание слишком длинное"},
-                status=400
-            )
-
-        if not 0 < price <= 100000000:
-            return web.json_response(
-                {"error": "Некорректная цена"},
-                status=400
-            )
-
-        if currency not in ["₽", "€", "$"]:
-            return web.json_response(
-                {"error": "Некорректная валюта"},
-                status=400
-            )
-
-    except (ValueError, TypeError):
-        return web.json_response(
-            {"error": "Проверь данные объявления"},
-            status=400
-        )
-
-    try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            cursor = await db.execute("""
-                INSERT INTO listings (
-                    user_id,
-                    username,
-                    title,
-                    description,
-                    price,
-                    currency,
-                    status,
-                    created_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
-            """, (
-                user["id"],
-                user.get("username"),
-                title,
-                description,
-                price,
-                currency,
-                int(time.time())
-            ))
-
-            await db.commit()
-
-            listing_id = cursor.lastrowid
-
-        logger.info(
-            "Listing %s created by user %s",
-            listing_id,
-            user["id"]
-        )
-
-        return web.json_response({
-            "success": True,
-            "id": listing_id,
-            "status": "pending",
-            "message": "Объявление отправлено на проверку"
-        })
-
-    except Exception:
-        logger.exception("Failed to create listing")
-
-        return web.json_response(
-            {"error": "Не удалось сохранить объявление"},
-            status=500
-        )
+        if uid not in ADMIN_IDS and not await check_subscriptions(bot, uid):
+            raise ListingError("Проверь подписки на каналы в боте через /start", 403)
+        if request.content_type == "multipart/form-data":
+            data = await request.post()
+            files = [f for f in data.getall("media", []) if getattr(f, "filename", None)]
+        else:
+            data, files = await read_json(request), []
+        ad = fields(data, user)
+        ad["media"] = await upload(bot, uid, files)
+        await save_user(SimpleNamespace(id=uid, username=user.get("username"), first_name=user.get("first_name")))
+        ad_id = await create_ad(ad, uid, user.get("username"))
+        saved = True
+        row = await get_ad(ad_id)
+        await notify_admins(bot, row)
+        await write_log(bot, uid, "SELL_SUBMIT", f"Mini App #{ad_id}")
+        return web.json_response({"success": True, "id": ad_id, "number": row["product_number"],
+                                  "status": "pending"})
+    finally:
+        if saved and SELL_COOLDOWN_SECONDS > 0:
+            recent[uid] = time.monotonic() + SELL_COOLDOWN_SECONDS
+        else:
+            recent.pop(uid, None)
 
 
-# -----------------------------
-# ОЧЕРЕДЬ МОДЕРАЦИИ
-# -----------------------------
-
-async def admin_queue(request):
-    if not is_admin(request):
-        return web.json_response(
-            {"error": "Нет доступа"},
-            status=403
-        )
-
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("""
-            SELECT * FROM listings
-            WHERE status = 'pending'
-            ORDER BY id ASC
-        """)
-
-        rows = await cursor.fetchall()
-
-    return web.json_response([
-        row_to_dict(row) for row in rows
-    ])
+async def published_ad(request):
+    ad = await get_ad(request[AD_ID])
+    if not ad or ad["status"] != "published":
+        raise ListingError("Товар больше не продаётся", 404)
+    return ad
 
 
-# -----------------------------
-# ОДОБРЕНИЕ И ОТКЛОНЕНИЕ
-# -----------------------------
+async def contact(request):
+    ad = await published_ad(request)
+    return web.json_response({"contact": ad["contact"]})
+
+
+async def favorite(request):
+    ad = await published_ad(request)
+    return web.json_response({"favorite": await toggle_favorite(request[USER]["id"], ad["id"])})
+
+
+async def sold(request):
+    await sell_listing(request.app[BOT], request[USER]["id"], request[AD_ID])
+    return web.json_response({"success": True})
+
+
+async def admin_stats(request):
+    return web.json_response(await get_stats())
+
 
 async def moderate_listing(request):
-    if not is_admin(request):
-        return web.json_response(
-            {"error": "Нет доступа"},
-            status=403
-        )
-
-    try:
-        listing_id = int(
-            request.match_info["listing_id"]
-        )
-
-        data = await request.json()
-
-        status = data.get("status")
-
-        if status not in ["approved", "rejected"]:
-            return web.json_response(
-                {"error": "Некорректный статус"},
-                status=400
-            )
-
-    except (ValueError, TypeError):
-        return web.json_response(
-            {"error": "Некорректные данные"},
-            status=400
-        )
-
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("""
-            UPDATE listings
-            SET status = ?
-            WHERE id = ? AND status = 'pending'
-        """, (status, listing_id))
-
-        await db.commit()
-
-        if cursor.rowcount == 0:
-            return web.json_response(
-                {"error": "Объявление не найдено или уже проверено"},
-                status=404
-            )
-
-    logger.info(
-        "Listing %s moderated: %s",
-        listing_id,
-        status
-    )
-
-    return web.json_response({
-        "success": True,
-        "status": status
-    })
+    data = await read_json(request)
+    decision = data.get("status")
+    note = data.get("note", "")
+    if decision not in ("approved", "rejected") or not isinstance(note, str) or len(note) > 200:
+        raise ListingError("Проверь решение и причину", 400)
+    await moderate(request.app[BOT], request[USER]["id"], request[AD_ID],
+                   approve=decision == "approved", note=note.strip() if decision == "rejected" else "")
+    return web.json_response({"success": True, "status": decision})
 
 
-# -----------------------------
-# ПОДКЛЮЧЕНИЕ API
-# -----------------------------
-
-def setup_api(app):
+def setup_api(app, bot):
+    app[BOT] = bot
+    app[SLOTS] = asyncio.Semaphore(4)
+    app[SUBMISSIONS] = {}
     app.middlewares.append(telegram_auth)
-
-    app.router.add_get(
-        "/api/listings",
-        get_listings
-    )
-
-    app.router.add_get(
-        "/api/my-listings",
-        get_my_listings
-    )
-
-    app.router.add_post(
-        "/api/listings",
-        create_listing
-    )
-
-    app.router.add_get(
-        "/api/admin/status",
-        admin_status
-    )
-
-    app.router.add_get(
-        "/api/admin/queue",
-        admin_queue
-    )
-
-    app.router.add_post(
-        "/api/admin/listings/{listing_id}/moderate",
-        moderate_listing
-    )
-
-    logger.info("WebApp API routes registered")
+    item = r"/api/listings/{listing_id:[0-9]{1,18}}"
+    app.add_routes([
+        web.get("/api/profile", profile),
+        web.get("/api/listings", listings),
+        web.get("/api/my-listings", listings),
+        web.get("/api/favorites", listings),
+        web.post("/api/listings", create_listing),
+        web.get(item + "/contact", contact),
+        web.get(item + "/media/{index:[0-2]}", get_media),
+        web.post(item + "/favorite", favorite),
+        web.post(item + "/sold", sold),
+        web.get("/api/admin/status", admin_status),
+        web.get("/api/admin/stats", admin_stats),
+        web.get("/api/admin/queue", listings),
+        web.post(r"/api/admin/listings/{listing_id:[0-9]{1,18}}/moderate", moderate_listing),
+    ])

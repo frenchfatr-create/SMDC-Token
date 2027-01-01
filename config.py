@@ -1,4 +1,5 @@
 import os
+import re
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -77,6 +78,17 @@ SUPPORT_CONTACT = os.getenv(
     "SUPPORT_CONTACT",
     "@QuietFrench"
 ).strip()
+
+
+# =========================
+# MINI APP
+# =========================
+
+WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
+_support = re.fullmatch(
+    r"(?:@|(?:https?://)?t\.me/)?([a-zA-Z0-9_]{5,32})/?", SUPPORT_CONTACT
+)
+SUPPORT_URL = f"https://t.me/{_support[1]}" if _support else None
 
 
 # =========================

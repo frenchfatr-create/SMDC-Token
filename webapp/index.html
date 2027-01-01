@@ -1,82 +1,132 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#101010" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101114">
   <title>SMDC Market</title>
-  <link rel="stylesheet" href="./style.css" />
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./style.css?v=2">
+  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="./app.js?v=2"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand-mark">S<span>MDC</span></div>
-      <div class="top-actions"><span class="online-dot"></span><span>MARKETPLACE</span></div>
+  <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3.8 13C-2 6.8 6.6-1 12 6.1 17.4-1 26 6.8 20.2 13Z"/></symbol>
+    <symbol id="bag" viewBox="0 0 24 24"><path d="M4 8h16l1 13H3zM8 10V6a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.5"/><path d="M3.5 21c1-8 16-8 17 0"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="closeIcon" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5q1 7 9 11 8-4 9-11V6Z M8 12l3 3 5-6"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><path d="M3 14v-3a9 9 0 1 1 18 0v6q0 4-6 4h-2"/><rect x="3" y="11" width="4" height="7" rx="1.6"/><rect x="17" y="11" width="4" height="7" rx="1.6"/></symbol>
+    <symbol id="glass" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="tune" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+    <symbol id="sort" viewBox="0 0 24 24"><path d="M7 20V4L3 8m14-4v16l4-4"/></symbol>
+    <symbol id="reward" viewBox="0 0 24 24"><circle cx="12" cy="9" r="6.5"/><path d="M8 14 6 22l6-3 6 3-2-8M10 9l2 1.5L14.5 7"/></symbol>
+    <symbol id="reload" viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8.5 8.5 0 1 0-1 6"/></symbol>
+    <symbol id="account" viewBox="0 0 48 48"><path d="M6 17 14 6h20l8 11-2 17-11 9H19L8 34ZM6 17l18 6 18-6M14 6l5 10h10l5-10M15 23l5 2m8 0 5-2M14 39l5-8h10l5 8M22 35v4m4-4v4"/></symbol>
+    <symbol id="currency" viewBox="0 0 48 48"><path d="M24 3 42 13v22L24 45 6 35V13ZM24 9l13 7v16l-13 7-13-7V16Z"/><path d="M17 18h14m-7 0v13m-3 0h6"/></symbol>
+    <symbol id="service" viewBox="0 0 48 48"><path d="M28 6a13 13 0 0 0-9 16L5 36l7 7 14-14A13 13 0 0 0 42 13l-9 9-7-7 9-9Q30 5 28 6Z"/><circle cx="12" cy="36" r="1"/></symbol>
+    <symbol id="other" viewBox="0 0 48 48"><path d="M24 3 42 13v22L24 45 6 35V13ZM6 13l18 10 18-10M24 23v22M15 8l18 10v10"/></symbol>
+  </svg>
+
+  <div class="shell">
+    <header>
+      <button data-view="home" class="brand" aria-label="SMDC Market, каталог">
+        <svg viewBox="0 0 38 32" width="38" height="32" aria-hidden="true"><path fill="#ff493b" d="M9 1h29l-5 7H13l-2 4h20l-8 19H0l4-7h14l2-5H0Z"/></svg>
+        SMDC <span>MARKET</span>
+      </button>
+      <div class="row">
+        <button id="adminTab" class="icon" data-view="admin" aria-label="Модерация" hidden><svg><use href="#shield"/></svg></button>
+        <a id="support" class="icon" aria-label="Поддержка" hidden><svg><use href="#help"/></svg></a>
+      </div>
     </header>
-
     <main>
-      <section class="hero">
-        <div class="eyebrow">SUPER MECHS · COMMUNITY MARKET</div>
-        <h1>ТВОИ АКТИВЫ.<br><em>ТВОИ ПРАВИЛА.</em></h1>
-        <p>Выставляй игровые аккаунты, добавляй медиа и находи покупателей.</p>
-        <button class="primary-btn" id="startListing">＋ ВЫСТАВИТЬ АККАУНТ</button>
-      </section>
-
-      <nav class="tabs" aria-label="Разделы">
-        <button class="tab active" data-view="home">Главная</button>
-        <button class="tab" data-view="listings">Мои объявления</button>
-        <button class="tab" data-view="profile">Профиль</button>
-        <button class="tab hidden" id="adminTab" data-view="admin">Админ</button>
-      </nav>
-
       <section id="homeView" class="view">
-        <div class="section-heading"><div><div class="eyebrow">YOUR MARKET</div><h2>Панель продавца</h2></div><span class="pill">SMDC / 01</span></div>
-        <div class="stats-grid">
-          <article class="stat-card"><span>РЕЙТИНГ</span><strong id="homeRating">3.50<span>/5</span></strong><small>Стартовая оценка</small></article>
-          <article class="stat-card"><span>ОБЪЯВЛЕНИЯ</span><strong id="homeCount">0</strong><small>Ваши публикации</small></article>
+        <div class="banner">
+          <div class="eyebrow"><i></i> РЫНОК ИГРОКОВ</div>
+          <h1>Super Mechs</h1>
+          <button data-view="form" class="primary"><svg><use href="#plus"/></svg>Выставить товар</button>
         </div>
-        <div class="notice"><span class="notice-icon">✦</span><div><b>Публикация через модерацию</b><p>Каждое объявление проверяет администратор. После одобрения оно появится в канале.</p></div></div>
-        <div class="section-heading compact"><div><div class="eyebrow">HOW IT WORKS</div><h2>Три шага</h2></div></div>
-        <div class="steps"><div><b>01</b><span>Заполни данные</span></div><div><b>02</b><span>Добавь фото и видео</span></div><div><b>03</b><span>Отправь на проверку</span></div></div>
       </section>
-
-      <section id="listingsView" class="view hidden">
-        <div class="section-heading"><div><div class="eyebrow">YOUR INVENTORY</div><h2>Мои объявления</h2></div><button class="small-red" id="newListing">＋ Новое</button></div>
-        <div id="listingList" class="empty-state"><div class="empty-symbol">▧</div><b>Пока здесь пусто</b><p>Твои объявления появятся здесь после создания.</p></div>
+      <section id="favoritesView" class="view" hidden><h2>Избранное</h2></section>
+      <section id="mineView" class="view" hidden><div class="heading"><h2>Мои объявления</h2><button class="primary" data-view="form"><svg><use href="#plus"/></svg>Новое</button></div></section>
+      <section id="adminView" class="view" hidden>
+        <div class="heading"><h2>Модерация</h2><button class="icon" data-view="admin" aria-label="Обновить"><svg><use href="#reload"/></svg></button></div>
+        <div id="analytics"></div>
       </section>
-
-      <section id="profileView" class="view hidden">
-        <div class="section-heading"><div><div class="eyebrow">ACCOUNT</div><h2>Профиль</h2></div></div>
-        <div class="profile-card"><div class="avatar">S</div><div><b id="profileName">SMDC Seller</b><small id="profileId">Telegram ID: ожидается</small></div><div class="rating">★ <b id="profileRating">3.50</b></div></div>
-        <p class="muted">Рейтинг устанавливается администраторами вручную. История изменений будет доступна в полной версии.</p>
+      <section id="profileView" class="view" hidden>
+        <div class="heading"><h2>Профиль</h2><button class="icon" data-view="profile" aria-label="Обновить"><svg><use href="#reload"/></svg></button></div>
+        <div id="profileBody"></div>
       </section>
-
-      <section id="adminView" class="view hidden">
-        <div class="section-heading"><div><div class="eyebrow">CONTROL CENTER</div><h2>Модерация</h2></div><span class="pill red-pill">ADMIN</span></div>
-        <div class="notice"><span class="notice-icon">!</span><div><b>Демо-панель</b><p>В рабочей версии доступ администратора будет проверяться сервером по Telegram ID. Не используйте клиентский переключатель как защиту.</p></div></div>
-        <div id="adminQueue" class="empty-state"><b>Очередь пуста</b><p>Новые заявки на публикацию появятся здесь.</p></div>
-      </section>
-
-      <section id="formView" class="view hidden">
-        <div class="section-heading"><div><div class="eyebrow">NEW LISTING / 01</div><h2>Новое объявление</h2></div><button class="icon-btn" id="closeForm" aria-label="Закрыть">✕</button></div>
-        <div class="progress"><i></i></div>
-        <form id="listingForm">
-          <label>Название аккаунта<input name="title" maxlength="70" placeholder="Например, SM Account #024" required /></label>
-          <div class="two-col"><label>Цена<input name="price" type="number" min="0" step="0.01" placeholder="500" required /></label><label>Валюта<select name="currency"><option>₽</option><option>€</option><option>$</option></select></label></div>
-          <label>Описание<textarea name="description" maxlength="1200" rows="4" placeholder="Расскажи о характеристиках аккаунта…" required></textarea></label>
-          <div class="upload-head"><div><label class="field-title">Фото и видео</label><small>Можно выбрать несколько файлов</small></div><span class="pill">MEDIA</span></div>
-          <label class="upload-zone" for="mediaInput"><span class="upload-plus">＋</span><b>Добавить медиа</b><small>Изображения и видео с устройства</small><input id="mediaInput" type="file" accept="image/*,video/*" multiple /></label>
-          <div id="mediaPreview" class="media-preview"></div>
-          <div class="notice subtle"><span class="notice-icon">✓</span><div><b>Сначала проверка</b><p>После отправки объявление получит статус «На проверке». Публикация в канале произойдёт только после одобрения.</p></div></div>
-          <button class="primary-btn full" type="submit">ОТПРАВИТЬ НА ПРОВЕРКУ <span>→</span></button>
-          <p class="fine-print">Не добавляй пароли, коды входа и другие секретные данные в описание или медиа.</p>
+      <section id="formView" class="view" hidden>
+        <div class="heading"><h2>Новое объявление</h2><button id="closeForm" class="icon" aria-label="Назад"><svg><use href="#closeIcon"/></svg></button></div>
+        <form id="listingForm" class="panel">
+          <label>Название<input name="title" maxlength="80" placeholder="Например, тяжёлый мех II ранга" required></label>
+          <label>Категория<select name="kind" id="kind"><option value="account">Аккаунт</option><option value="currency">Игровая валюта</option><option value="service">Услуга</option><option value="other">Другое</option></select></label>
+          <label id="tokenField" hidden>Количество токенов<input type="number" inputmode="numeric" name="tokens" min="1" max="7500" disabled></label>
+          <div class="split">
+            <label>Цена<input name="price" type="number" min="50" max="10000000" step="0.01" inputmode="decimal" placeholder="500" required></label>
+            <label>Валюта<select name="currency"><option value="₽">₽ Рубли</option><option value="⭐">★ Stars</option><option value="$">$ Доллары</option><option value="€">€ Евро</option></select></label>
+          </div>
+          <small id="priceHint">Минимальная цена — 50 ₽.</small>
+          <label>Описание<textarea name="description" rows="4" maxlength="2000" placeholder="Характеристики и условия" required></textarea></label>
+          <label>Контакт для покупателей<input name="contact" maxlength="100" placeholder="@username" required></label>
+          <label class="picker">+ Добавить фото или видео<input type="file" name="media" multiple accept="image/jpeg,image/png,video/mp4"></label>
+          <div id="preview"></div>
+          <small>До трёх файлов JPEG, PNG или MP4 по 5 МБ. После отправки бот пришлёт вложения в личный чат для просмотра.</small>
+          <p>Контакт и описание увидят покупатели после проверки. Не указывай пароли и коды входа.</p>
+          <button class="primary" type="submit">Отправить на проверку</button>
         </form>
       </section>
+
+      <section id="catalog">
+        <div id="controls">
+          <div class="row">
+            <label class="search"><svg><use href="#glass"/></svg><input id="query" type="search" maxlength="100" aria-label="Поиск товаров" placeholder="Поиск по названию, номеру, продавцу"></label>
+            <button class="icon" id="openFilters" aria-label="Фильтры" aria-expanded="false"><svg><use href="#tune"/></svg></button>
+          </div>
+          <div id="kinds" class="row">
+            <button data-kind="" aria-pressed="true">Все</button>
+            <button data-kind="account">Аккаунты</button>
+            <button data-kind="currency">Валюта</button>
+            <button data-kind="service">Услуги</button>
+            <button data-kind="other">Другое</button>
+          </div>
+          <form id="filters" class="panel" hidden>
+            <label>Валюта<select name="currency"><option value="">Любая</option><option>₽</option><option value="⭐">★ Stars</option><option>$</option><option>€</option></select></label>
+            <div class="split">
+              <label>Цена от<input type="number" name="min" min="0" max="100000000" step="0.01" inputmode="decimal"></label>
+              <label>Цена до<input type="number" name="max" min="0" max="100000000" step="0.01" inputmode="decimal"></label>
+            </div>
+            <div class="split"><button type="reset">Сбросить</button><button class="primary">Применить</button></div>
+          </form>
+        </div>
+        <div class="heading results">
+          <h3><span id="listTitle">Каталог</span> <span id="count"></span></h3>
+          <label class="sort"><svg><use href="#sort"/></svg>
+            <select id="sortBy" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="low">Сначала дешевле</option><option value="high">Сначала дороже</option><option value="rating">По рейтингу</option></select>
+          </label>
+        </div>
+        <small id="groupNote" hidden>Цены сгруппированы по валюте</small>
+        <div id="cards" aria-live="polite"></div>
+        <div class="pager row" id="pager"></div>
+      </section>
+      <div class="panel empty" id="notice" role="status" hidden></div>
     </main>
-    <footer>SMDC MARKET <span>BUILT FOR THE COMMUNITY</span></footer>
+    <nav aria-label="Разделы">
+      <button data-view="home" aria-current="page"><svg><use href="#grid"/></svg>Каталог</button>
+      <button data-view="favorites"><svg><use href="#heart"/></svg>Избранное</button>
+      <button data-view="form"><span><svg><use href="#plus"/></svg></span>Продать</button>
+      <button data-view="mine"><svg><use href="#bag"/></svg>Мои лоты</button>
+      <button data-view="profile"><svg><use href="#person"/></svg>Профиль</button>
+    </nav>
   </div>
-  <div id="toast" class="toast" role="status"></div>
-  <script src="./app.js"></script>
+  <dialog id="detail" aria-labelledby="detailTitle">
+    <div class="heading"><b id="detailTitle"></b><button class="icon" aria-label="Закрыть" id="close"><svg><use href="#closeIcon"/></svg></button></div>
+    <div id="detailBody"></div>
+    <div id="actionError" role="alert"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
 </body>
 </html>

@@ -1,5 +1,7 @@
 import aiosqlite
 from config import DB_PATH
+from db.ads import assign_number
+from db.legacy import import_listings
 
 
 async def _add_column(db, table, column, definition):
@@ -14,6 +16,7 @@ async def _add_column(db, table, column, definition):
 
 async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("BEGIN IMMEDIATE")
 
         # =========================
         # USERS
@@ -158,16 +161,23 @@ async def init_db():
             "INTEGER NOT NULL DEFAULT 0"
         )
 
+        await _add_column(db, "ads", "currency", "TEXT NOT NULL DEFAULT '₽'")
+        await _add_column(db, "ads", "legacy_listing_id", "INTEGER")
+        await _add_column(db, "ads", "review_note", "TEXT NOT NULL DEFAULT ''")
+        await _add_column(db, "ads", "reviewed_by", "INTEGER")
         await db.execute("""
-            UPDATE ads
-            SET product_number = id
-            WHERE product_number IS NULL
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_legacy_listing
+            ON ads(legacy_listing_id) WHERE legacy_listing_id IS NOT NULL
         """)
+        for (ad_id,) in await db.execute_fetchall(
+            "SELECT id FROM ads WHERE product_number IS NULL ORDER BY id"
+        ):
+            await assign_number(db, ad_id)
 
         await db.execute("""
             UPDATE ads
             SET price_rub = price
-            WHERE price_rub = 0
+            WHERE price_rub = 0 AND currency = '₽'
               AND price > 0
         """)
 
@@ -319,4 +329,9 @@ async def init_db():
         # SAVE
         # =========================
 
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_ads_status ON ads(status, id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_ads_category ON ads(status, kind, id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_ads_owner ON ads(user_id, id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_ads_date ON ads(created_at)")
+        await import_listings(db)
         await db.commit()
