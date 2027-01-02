@@ -139,3 +139,24 @@ test("Telegram URL, exact serial, per-mille figures, close and cancel stale resp
   assert.equal(dom.detailBody.children.length,0);
   assert.equal(dom.nftView.hidden,false);
 });
+
+test("personal gift albums are isolated by user and number", async () => {
+  const stored = {};
+  async function open(uid, number) {
+    const {dom, searchFor} = await start({uid, stored, detail: async () => ({
+      title:"Plush Pepe", number, model:{}, backdrop:{}, symbol:{}
+    })});
+    searchFor("Plush Pepe #" + number);
+    await dom.giftGrid.children[0].children[0].onclick();
+    return dom.detailBody.children[1].children[0].children;
+  }
+  const album = await open(71, 42);
+  album[3].value = "My note";
+  await album[6].onclick();
+  assert.equal((await open(71,42))[3].value, "My note");
+  assert.equal((await open(71,43))[3].value, "");
+  assert.equal((await open(72,42))[3].value, "");
+  album[5].files = Array(6).fill({});
+  await album[5].onchange();
+  assert.match(album[7].textContent, /максимум 5/);
+});
