@@ -144,28 +144,14 @@ def admin_panel_page2_kb():
 
 
 def watermark_kb():
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="🖼 Установить",
-                    callback_data="watermark_set"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🗑 Удалить",
-                    callback_data="watermark_delete"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🔙 Админ-панель",
-                    callback_data="admin_panel"
-                )
-            ],
-        ]
-    )
+    rows = []
+    for kind, title in (("photo", "🖼 Фото"), ("video", "🎬 Видео")):
+        rows.append([
+            InlineKeyboardButton(text=title + " · Загрузить", callback_data="wm_set_" + kind),
+            InlineKeyboardButton(text="Удалить", callback_data="wm_delete_" + kind),
+        ])
+    rows.append([InlineKeyboardButton(text="🔙 Админ-панель", callback_data="admin_panel")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def order_admin_kb(number, status="receipt_sent"):

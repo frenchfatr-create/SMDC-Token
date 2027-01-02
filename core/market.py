@@ -8,7 +8,7 @@ from aiogram.types import InputMediaPhoto, InputMediaVideo
 from config import ADMIN_IDS, PUBLIC_CHANNEL
 from core.channel import edit_ad_channel_post
 from core.utils import channel_post_text, make_post_link, moderation_text
-from core.watermark import process_photo_with_watermark
+from core.watermark import process_photo_with_watermark, process_video_with_watermark
 from db.ads import claim_pending, get_ad, mark_sold, set_published, set_status
 from db.blocks import is_blocked
 from db.logs import write_log
@@ -56,7 +56,8 @@ async def publish(bot, ad):
             photo = await process_photo_with_watermark(bot, item["file_id"])
             album.append(InputMediaPhoto(media=photo))
         else:
-            album.append(InputMediaVideo(media=item["file_id"]))
+            video = await process_video_with_watermark(bot, item["file_id"])
+            album.append(InputMediaVideo(media=video))
     if not album:
         sent = await bot.send_message(PUBLIC_CHANNEL, caption)
     elif len(album) == 1:

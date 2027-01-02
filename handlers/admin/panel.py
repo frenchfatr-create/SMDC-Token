@@ -1,3 +1,4 @@
+from core.watermark import watermark_status
 from aiogram import Router, F
 from aiogram.types import CallbackQuery
 
@@ -22,10 +23,7 @@ async def admin_panel(c: CallbackQuery):
         )
         return
 
-    watermark = await get_setting(
-        "watermark_file_id",
-        ""
-    )
+    watermark = await watermark_status()
 
     payment = await get_setting(
         "payment_details",
@@ -37,7 +35,7 @@ async def admin_panel(c: CallbackQuery):
     await c.message.edit_text(
         "⚙️ <b>АДМИН-ПАНЕЛЬ</b>\n\n"
         f"🖼 Водяной знак: "
-        f"<b>{'установлен' if watermark else 'не установлен'}</b>\n"
+        f"<b>{watermark}</b>\n"
         f"💳 Реквизиты: "
         f"<b>{'настроены' if payment else 'не настроены'}</b>\n"
         f"📜 Логи: "
@@ -78,10 +76,7 @@ async def admin_panel_page1(c: CallbackQuery):
         )
         return
 
-    watermark = await get_setting(
-        "watermark_file_id",
-        ""
-    )
+    watermark = await watermark_status()
 
     payment = await get_setting(
         "payment_details",
@@ -93,7 +88,7 @@ async def admin_panel_page1(c: CallbackQuery):
     await c.message.edit_text(
         "⚙️ <b>АДМИН-ПАНЕЛЬ</b>\n\n"
         f"🖼 Водяной знак: "
-        f"<b>{'установлен' if watermark else 'не установлен'}</b>\n"
+        f"<b>{watermark}</b>\n"
         f"💳 Реквизиты: "
         f"<b>{'настроены' if payment else 'не настроены'}</b>\n"
         f"📜 Логи: "
