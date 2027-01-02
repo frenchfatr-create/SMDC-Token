@@ -264,6 +264,110 @@ const Gifts = (() => {
     return part.per_mille > 0 ? String(part.per_mille / 10).replace(".", ",") + "%" : "—";
   }
 
+  function album(item, data) {
+    const key = storageKey + ".album." + item.slug + "." + data.number;
+    const panel = el("section", "stack");
+    const gallery = el("div", "gallery");
+    gallery.style.minWidth = "0";
+    const hint = el("small");
+    const note = el("textarea");
+    note.placeholder = "Описание подарка";
+    note.maxLength = 500;
+    note.setAttribute("aria-label", note.placeholder);
+    const files = el("input");
+    files.type = "file";
+    files.multiple = true;
+    files.accept = "image/png,image/jpeg,image/webp";
+    files.setAttribute("aria-label", "Добавить скриншоты");
+    const status = el("small");
+    status.setAttribute("role", "status");
+    let photos = [];
+    try {
+      const record = JSON.parse(localStorage.getItem(key) || "{}");
+      note.value = String(record.note || "").slice(0, 500);
+      photos = (record.photos || []).filter(p => typeof p === "string" && p.startsWith("data:image/jpeg;base64,")).slice(0, 5);
+    } catch { status.textContent = "Не удалось прочитать альбом."; }
+
+    function draw() {
+      gallery.replaceChildren(picture(item, data));
+      for (const [i, src] of photos.entries()) {
+        const slide = el("div", "stack");
+        const img = el("img");
+        img.src = src;
+        img.alt = "Скриншот " + (i + 1);
+        img.style.cssText = "width:100%;height:30dvh;object-fit:contain";
+        slide.append(img, button("Убрать фото " + (i + 1), () => {
+          photos.splice(i, 1);
+          draw();
+          status.textContent = "Сохрани изменения.";
+        }));
+        gallery.append(slide);
+      }
+      hint.textContent = photos.length ? "Листай → · Скриншоты " + photos.length + " из 5" : "До 5 скриншотов · Только на этом устройстве";
+    }
+    const save = button("Сохранить на устройстве", () => {
+      try {
+        if (photos.length || note.value.trim()) localStorage.setItem(key, JSON.stringify({photos, note: note.value}));
+        else localStorage.removeItem(key);
+        status.textContent = "Сохранено на этом устройстве";
+      } catch { status.textContent = "Не удалось сохранить. Проверь свободное место или убери часть фото."; }
+    }, "primary");
+    files.onchange = async () => {
+      const batch = Array.from(files.files);
+      files.value = "";
+      if (batch.length + photos.length > 5) {
+        status.textContent = "Можно добавить максимум 5 скриншотов.";
+        return;
+      }
+      files.disabled = save.disabled = true;
+      status.textContent = "Обработка…";
+      try {
+        const additions = [];
+        for (const file of batch) {
+          if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 10485760) throw Error();
+          const img = new Image();
+          const url = URL.createObjectURL(file);
+          try {
+            img.src = url;
+            await img.decode();
+            const canvas = document.createElement("canvas");
+            const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+            canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+            canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+            const src = canvas.toDataURL("image/jpeg", 0.8);
+            if (!src.startsWith("data:image/jpeg;base64,")) throw Error();
+            additions.push(src);
+          } finally { URL.revokeObjectURL(url); }
+        }
+        photos.push(...additions);
+        draw();
+        status.textContent = "Сохрани изменения.";
+      } catch { status.textContent = "Выбери PNG, JPEG или WebP до 10 МБ на файл."; }
+      finally { files.disabled = save.disabled = false; }
+    };
+    draw();
+    panel.append(gallery, hint, el("b", "", data.title + " #" + data.number), note,
+      el("small", "", "Личный альбом · Фото и описание видны только тебе на этом устройстве"), files, save, status);
+    if (!item.direct) {
+      const favorite = button("", () => {
+        if (saved.has(item.slug)) saved.delete(item.slug);
+        else saved.add(item.slug);
+        try { localStorage.setItem(storageKey, JSON.stringify([...saved])); }
+        catch { toast("Сохранено только до закрытия приложения"); }
+        refresh();
+        render();
+      });
+      function refresh() {
+        favorite.textContent = saved.has(item.slug) ? "♥ Убрать коллекцию из избранного" : "♡ В избранное · коллекция";
+        favorite.setAttribute("aria-pressed", String(saved.has(item.slug)));
+      }
+      refresh();
+      panel.append(favorite);
+    }
+    return panel;
+  }
+
   async function inspect(item, number) {
     detailLoad?.abort();
     detailLoad = new AbortController();
@@ -289,6 +393,7 @@ const Gifts = (() => {
       inspect(item, input.value.trim());
     };
     const info = el("div", "giftInfo");
+    info.style.gridTemplateColumns = "minmax(0,1fr)";
     info.setAttribute("role", "status");
     info.append(el("p", "", "Загружаем подарок из Telegram…"));
     body.replaceChildren(form, info);
@@ -300,7 +405,7 @@ const Gifts = (() => {
       if (signal.aborted) return;
       $("detailTitle").textContent = data.title + " #" + data.number;
       $("actionError").textContent = "";
-      info.replaceChildren(picture(item, data));
+      info.replaceChildren(album(item, data));
       for (const [label, part] of [["Модель", data.model], ["Фон", data.backdrop], ["Символ", data.symbol]]) {
         const row = el("div", "giftTrait");
         row.append(el("small", "", label), el("b", "", part.name), el("span", "", frequency(part)));
