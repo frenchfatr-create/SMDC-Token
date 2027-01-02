@@ -6,7 +6,7 @@ from core.utils import format_prices
 def buy_categories_kb():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📦 Все товары",callback_data="buy:cat:all")],
-        [InlineKeyboardButton(text="💎 НФИ", callback_data="buy:cat:nfi")],
+        [InlineKeyboardButton(text="💎 НФТ", callback_data="buy:cat:nft")],
         [InlineKeyboardButton(text="🪪 Аккаунты",callback_data="buy:cat:account"),InlineKeyboardButton(text="🪙 Валюта",callback_data="buy:cat:currency")],
         [InlineKeyboardButton(text="🛠 Услуги",callback_data="buy:cat:service"),InlineKeyboardButton(text="📦 Другое",callback_data="buy:cat:other")],
         [InlineKeyboardButton(text="🔎 Поиск",callback_data="buy:search"),InlineKeyboardButton(text="❤️ Избранное",callback_data="favorites")],
