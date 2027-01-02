@@ -1,7 +1,7 @@
 from aiogram.types import InlineKeyboardMarkup,InlineKeyboardButton
 def kind_kb():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💎 НФИ", callback_data="kind:nfi")],
+        [InlineKeyboardButton(text="💎 НФТ", callback_data="kind:nft")],
         [InlineKeyboardButton(text="🪪 Аккаунт",callback_data="kind:account")],[InlineKeyboardButton(text="🪙 Валюта",callback_data="kind:currency")],
         [InlineKeyboardButton(text="🛠 Услуга",callback_data="kind:service")],[InlineKeyboardButton(text="📦 Другое",callback_data="kind:other")],
         [InlineKeyboardButton(text="❌ Отмена",callback_data="cancel_sell")]])
