@@ -14,6 +14,7 @@ from aiogram.exceptions import TelegramAPIError
 from config import (ADMIN_IDS, BOT_TOKEN, PUBLIC_CHANNEL, SUPPORT_URL,
                     SELL_COOLDOWN_SECONDS)
 from core.constants import KIND_NAMES
+from core.gifts import setup_gifts
 from core.market import ListingError, moderate, notify_admins, sell_listing
 from core.utils import format_prices, make_post_link
 from core.uploads import setup_uploads
@@ -352,6 +353,7 @@ def setup_api(app, bot):
     app[SLOTS] = asyncio.Semaphore(4)
     app[SUBMISSIONS] = {}
     app.middlewares.append(telegram_auth)
+    setup_gifts(app)
     setup_uploads(app, parse_fields=fields, check_seller=check_seller, save_listing=save_listing)
     item = r"/api/listings/{listing_id:[0-9]{1,18}}"
     app.add_routes([

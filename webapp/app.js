@@ -408,6 +408,7 @@ async function load(manual = false) {
   $("pager").replaceChildren();
   $("notice").hidden = true;
   $("catalog").hidden = !lists[view];
+  if (view === "nft") $("nftView").hidden = !me;
   $("controls").hidden = view !== "home";
   $("sortBy").parentElement.hidden = !["home", "favorites"].includes(view);
   if (view === "form") return;
@@ -434,6 +435,10 @@ async function load(manual = false) {
         $("support").hidden = false;
         $("support").href = me.support;
       }
+    }
+    if (view === "nft") {
+      $("nftView").hidden = false;
+      return Gifts.show(me.telegram_id);
     }
     if (view === "profile") return renderProfile(me, signal, manual === true);
     const q = new URLSearchParams({ limit: perPage, offset: page*perPage });
@@ -476,7 +481,7 @@ function go(next) {
   page = 0;
   document.querySelectorAll(".view").forEach(s => { s.hidden = s.id !== view + "View"; });
   document.querySelectorAll("nav button").forEach(b => {
-    if (b.dataset.view === view) b.setAttribute("aria-current", "page");
+    if (b.dataset.view === (view === "nft" ? "home" : view)) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
   window.scrollTo(0, 0);
@@ -694,4 +699,5 @@ tg?.BackButton?.onClick(() => {
   else go(view === "form" ? previous : "home");
 });
 syncForm();
-load();
+if (new URLSearchParams(window.location?.search).get("section") === "nft") go("nft");
+else load();
