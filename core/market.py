@@ -29,13 +29,29 @@ def video_item(video):
     return item
 
 
+async def send_album(bot, chat_id, album, caption=None):
+    """Send all attachments together, preserving their order and one caption."""
+    if not album:
+        return []
+    if len(album) == 1:
+        item = album[0]
+        if isinstance(item, InputMediaVideo):
+            return [await bot.send_video(chat_id, item.media, caption=caption,
+                                         supports_streaming=True, request_timeout=180)]
+        return [await bot.send_photo(chat_id, item.media, caption=caption)]
+    if caption:
+        album[0] = album[0].model_copy(update={"caption": caption})
+    return await bot.send_media_group(chat_id, media=album, request_timeout=180)
+
+
 async def send_for_review(bot, admin_id, ad):
     media = json.loads(ad["media_json"])
+    album = [InputMediaPhoto(media=item["file_id"]) if item["type"] == "photo"
+             else InputMediaVideo(media=item["file_id"]) for item in media]
+    await send_album(bot, admin_id, album)
+    # Telegram's sendMediaGroup has no reply_markup argument.
     await bot.send_message(admin_id, moderation_text(ad, len(media)),
                            reply_markup=admin_kb(ad["id"]))
-    for item in media:
-        send = bot.send_photo if item["type"] == "photo" else bot.send_video
-        await send(admin_id, item["file_id"])
 
 
 async def notify_admins(bot, ad):
@@ -60,12 +76,8 @@ async def publish(bot, ad):
             album.append(InputMediaVideo(media=video))
     if not album:
         sent = await bot.send_message(PUBLIC_CHANNEL, caption)
-    elif len(album) == 1:
-        send = bot.send_photo if isinstance(album[0], InputMediaPhoto) else bot.send_video
-        sent = await send(PUBLIC_CHANNEL, album[0].media, caption=caption)
     else:
-        album[0].caption = caption
-        sent = (await bot.send_media_group(PUBLIC_CHANNEL, media=album))[0]
+        sent = (await send_album(bot, PUBLIC_CHANNEL, album, caption))[0]
     return sent.message_id
 
 

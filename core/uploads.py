@@ -13,7 +13,7 @@ from aiogram.types import FSInputFile
 from config import DATA_DIR
 from core.market import ListingError
 from core.video import MAX_VIDEO, MIB, prepare_video
-from core.web_media import BOT, USER, MAX_FILE, send_asset
+from core.web_media import BOT, USER, MAX_FILE, send_assets
 from db.blocks import is_blocked
 
 CHUNK = MIB
@@ -128,12 +128,8 @@ def setup_uploads(app, *, parse_fields, check_seller, save_listing):
             if await is_blocked(job.owner):
                 raise ListingError("Вам запрещено выставлять товары", 403)
             job.state = "sending"
-            media = []
             async with send_slots:
-                for index, (file, video) in enumerate(prepared):
-                    job.index = index
-                    media.append(await send_asset(app[BOT], job.owner, file, video))
-            job.ad["media"] = media
+                job.ad["media"] = await send_assets(app[BOT], job.owner, prepared)
             job.state = "saving"
             job.result = await save_listing(app, user, job.ad)
             job.state = "done"

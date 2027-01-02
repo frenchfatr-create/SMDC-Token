@@ -292,6 +292,24 @@ class MarketTests(AioHTTPTestCase):
         self.assertEqual((await self.request(path[5:]))["offset"], 0)
         self.assertEqual(await self.request("my-listings"), [])
 
+    async def test_mixed_album(self):
+        from core.market import publish, send_for_review
+        items = [{"type": kind, "file_id": str(i)}
+                 for i, kind in enumerate(("photo", "photo", "video"))]
+        ad = await get_ad(await create_ad({**sample, "media": items}, 11, "Pilot"))
+        self.bot.send_media_group.return_value = [SimpleNamespace(message_id=44)] * 3
+        await send_for_review(self.bot, 71, ad)
+        self.assertEqual(await publish(self.bot, ad), 44)
+        self.assertEqual(self.bot.send_media_group.await_count, 2)
+        for call in self.bot.send_media_group.await_args_list:
+            album = call.kwargs["media"]
+            self.assertEqual([x.media for x in album], ["0", "1", "2"])
+            self.assertEqual([x.type for x in album], ["photo", "photo", "video"])
+        self.assertTrue(album[0].caption)
+        self.assertFalse(any(x.caption for x in album[1:]))
+        self.bot.send_photo.assert_not_awaited()
+        self.bot.send_video.assert_not_awaited()
+
     async def test_video_and_photo_submission(self):
         path = "/api/uploads/" + "b"*32
         headers = {"X-Telegram-Init-Data": signed(11)}
@@ -299,8 +317,9 @@ class MarketTests(AioHTTPTestCase):
         photo = b"\xff\xd8\xffphoto"
         info = {**payload, "files": [{"type":"video/mp4", "size":len(video)},
                                      {"type":"image/jpeg", "size":len(photo)}]}
-        self.bot.send_video.return_value = SimpleNamespace(video=SimpleNamespace(
+        clip = SimpleNamespace(video=SimpleNamespace(
             file_id="private_clip", thumbnail=SimpleNamespace(file_id="private_thumb")))
+        self.bot.send_media_group.return_value = [clip, self.bot.send_photo.return_value]
         await self.request(path[5:], body=info)
         async def prepared(source, mime, on_progress):
             self.assertEqual(source.read_bytes(), video)

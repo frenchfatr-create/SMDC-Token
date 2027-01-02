@@ -3,10 +3,10 @@ import asyncio
 import json
 
 from aiohttp import web
-from aiogram.types import BufferedInputFile
+from aiogram.types import BufferedInputFile, InputMediaPhoto, InputMediaVideo
 
 from config import ADMIN_IDS
-from core.market import ListingError, video_item
+from core.market import ListingError, send_album, video_item
 from core.video import MAX_PLAYBACK
 from db.ads import get_ad
 
@@ -32,19 +32,21 @@ async def upload(bot, uid, files):
         ext = FORMATS[field.content_type]
         uploads.append((ext, BufferedInputFile(data, filename="listing." + ext)))
 
-    return [await send_asset(bot, uid, file, ext == "mp4") for ext, file in uploads]
+    return await send_assets(bot, uid, [(file, ext == "mp4") for ext, file in uploads])
 
 
-async def send_asset(bot, uid, file, video):
-    caption = "Предпросмотр вложения из SMDC Market"
+async def send_assets(bot, uid, files):
+    album = [InputMediaVideo(media=file, supports_streaming=True) if video
+             else InputMediaPhoto(media=file) for file, video in files]
     try:
-        if video:
-            sent = await bot.send_video(uid, file, caption=caption, supports_streaming=True,
-                                        request_timeout=120)
-            return video_item(sent.video)
-        sent = await bot.send_photo(uid, file, caption=caption)
-        return {"type": "photo", "file_id": sent.photo[-1].file_id,
-                "thumb": sent.photo[min(1, len(sent.photo)-1)].file_id}
+        messages = await send_album(bot, uid, album, "Предпросмотр из SMDC Market")
+        return [
+            video_item(sent.video) if video else {
+                "type": "photo", "file_id": sent.photo[-1].file_id,
+                "thumb": sent.photo[min(1, len(sent.photo)-1)].file_id,
+            }
+            for sent, (_, video) in zip(messages, files, strict=True)
+        ]
     except Exception as exc:
         raise ListingError("Telegram не принял файл. Запусти бота через /start и проверь формат.", 502) from exc
 
