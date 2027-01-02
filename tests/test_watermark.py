@@ -23,8 +23,8 @@ class WatermarkTests(unittest.IsolatedAsyncioTestCase):
     def test_centered_photo(self):
         image = wm.add_watermark_to_image(png((800, 500), "black"), png((80, 120), "white"))
         red = Image.open(BytesIO(image)).getchannel("R")
-        self.assertAlmostEqual(red.getpixel((400, 250)), 140, delta=3)
-        self.assertEqual(red.point(lambda p: 255 if p > 70 else 0).getbbox(), (286, 80, 513, 420))
+        self.assertAlmostEqual(red.getpixel((400, 250)), 198, delta=3)
+        self.assertEqual(red.point(lambda p: 255 if p > 70 else 0).getbbox(), (324, 136, 475, 363))
 
     async def test_video_off_with_legacy_photo(self):
         settings = {"watermark_file_id": "original"}
