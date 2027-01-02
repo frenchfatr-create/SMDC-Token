@@ -184,6 +184,14 @@ class MarketTests(AioHTTPTestCase):
         self.assertEqual(await self.request("listings?currency=₽&min=81"), [])
         self.assertEqual(await self.request("listings?q=%25"), [])
 
+    async def test_nfi_category(self):
+        for kind in ("service", "nfi"):
+            ad_id = await create_ad({**sample, "kind": kind}, 11, "Pilot")
+            await set_published(ad_id, None)
+        rows = await self.request("listings?kind=nfi")
+        self.assertEqual([row["kind"] for row in rows], ["nfi"])
+        self.assertCountEqual([row["kind"] for row in await self.request("listings")], ["service", "nfi"])
+
     async def test_pagination_and_order(self):
         for i in range(13):
             ad_id = await create_ad({**sample, "price_rub": 100+i}, 11, "Pilot")

@@ -4,7 +4,7 @@ const tg = window.Telegram?.WebApp;
 const $ = id => document.getElementById(id);
 const initData = tg?.initData;
 const headers = { "X-Telegram-Init-Data": initData || "" };
-const kinds = { account: "Аккаунт", currency: "Валюта", service: "Услуга", other: "Другое" };
+const kinds = { nfi: "НФИ", account: "Аккаунт", currency: "Валюта", service: "Услуга", other: "Другое" };
 const statuses = {
   pending: "На проверке", publishing: "Публикуется", published: "В продаже",
   rejected: "Отклонено", removed: "Снято", sold: "Продано", error: "Ошибка"
@@ -439,7 +439,7 @@ async function load(manual = false) {
     const q = new URLSearchParams({ limit: perPage, offset: page*perPage });
     if (view === "home") {
       q.set("q", $("query").value.trim());
-      q.set("kind", kind === "nfi" ? "" : kind);
+      q.set("kind", kind);
       for (const [k,v] of Object.entries(range)) q.set(k,v);
     }
     if (view === "home" || view === "favorites") q.set("sort", sort);

@@ -69,7 +69,7 @@ async function start({search = "?section=nft", stored = {}, uid = 71, detail} = 
   }};
 }
 
-test("legacy links open the catalog and NFI uses ordinary listings", async () => {
+test("legacy links open the catalog and NFI requests only its own category", async () => {
   const html = read("index.html");
   assert.doesNotMatch(html, /openGifts|nftView|gifts\.js/);
   assert.match(html, /data-kind="nfi"[^>]*>НФИ/);
@@ -81,5 +81,8 @@ test("legacy links open the catalog and NFI uses ordinary listings", async () =>
   assert.equal(nfi["aria-pressed"], "true");
   assert.equal(dom.listTitle.textContent,"НФИ");
   assert.equal(listings().length,2);
-  assert.equal(listings()[0],listings()[1]);
+  const category = url => new URLSearchParams(url.split("?")[1]).get("kind");
+  assert.equal(category(listings()[0]), "");
+  assert.equal(category(listings()[1]), "nfi");
+  assert.ok(html.includes('<option value="nfi">НФИ</option>'));
 });
