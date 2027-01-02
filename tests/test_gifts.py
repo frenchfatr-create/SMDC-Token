@@ -75,6 +75,6 @@ class GiftTests(AioHTTPTestCase):
         with patch("keyboards.common.WEBAPP_URL", "https://example.org/app?mode=1"):
             menu = main_menu(10).inline_keyboard
             self.assertEqual(menu[0][0].web_app.url, "https://example.org/app?mode=1")
-            self.assertEqual(menu[1][0].web_app.url, "https://example.org/app?mode=1&section=nft")
+            self.assertEqual(sum(bool(b.web_app) for row in menu for b in row), 1)
         with patch("keyboards.common.WEBAPP_URL", ""):
             self.assertFalse(any(b.web_app for row in main_menu(10).inline_keyboard for b in row))

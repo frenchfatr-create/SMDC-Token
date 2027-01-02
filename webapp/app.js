@@ -408,7 +408,6 @@ async function load(manual = false) {
   $("pager").replaceChildren();
   $("notice").hidden = true;
   $("catalog").hidden = !lists[view];
-  if (view === "nft") $("nftView").hidden = !me;
   $("controls").hidden = view !== "home";
   $("sortBy").parentElement.hidden = !["home", "favorites"].includes(view);
   if (view === "form") return;
@@ -422,7 +421,7 @@ async function load(manual = false) {
   $("groupNote").hidden = !["low","high"].includes(sort) || (view === "home" && range.currency) ||
                            $("sortBy").parentElement.hidden;
   if (lists[view]) {
-    $("listTitle").textContent = lists[view][1];
+    $("listTitle").textContent = view === "home" && kind === "nfi" ? "НФИ" : lists[view][1];
     $("count").textContent = "…";
   }
   try {
@@ -436,15 +435,11 @@ async function load(manual = false) {
         $("support").href = me.support;
       }
     }
-    if (view === "nft") {
-      $("nftView").hidden = false;
-      return Gifts.show(me.telegram_id);
-    }
     if (view === "profile") return renderProfile(me, signal, manual === true);
     const q = new URLSearchParams({ limit: perPage, offset: page*perPage });
     if (view === "home") {
       q.set("q", $("query").value.trim());
-      q.set("kind", kind);
+      q.set("kind", kind === "nfi" ? "" : kind);
       for (const [k,v] of Object.entries(range)) q.set(k,v);
     }
     if (view === "home" || view === "favorites") q.set("sort", sort);
@@ -481,7 +476,7 @@ function go(next) {
   page = 0;
   document.querySelectorAll(".view").forEach(s => { s.hidden = s.id !== view + "View"; });
   document.querySelectorAll("nav button").forEach(b => {
-    if (b.dataset.view === (view === "nft" ? "home" : view)) b.setAttribute("aria-current", "page");
+    if (b.dataset.view === view) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
   window.scrollTo(0, 0);
@@ -699,5 +694,4 @@ tg?.BackButton?.onClick(() => {
   else go(view === "form" ? previous : "home");
 });
 syncForm();
-if (new URLSearchParams(window.location?.search).get("section") === "nft") go("nft");
-else load();
+load();

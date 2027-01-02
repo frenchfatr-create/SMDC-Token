@@ -8,11 +8,9 @@
   <link rel="icon" type="image/jpeg" href="./smdc.jpg">
   <link rel="apple-touch-icon" href="./smdc.jpg">
   <link rel="stylesheet" href="./style.css?v=6">
-  <link rel="stylesheet" href="./gifts.css?v=1">
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
   <script defer src="./transfers.js?v=6"></script>
-  <script defer src="./gifts.js?v=2"></script>
-  <script defer src="./app.js?v=7"></script>
+  <script defer src="./app.js?v=8"></script>
   <script defer src="./winter.js?v=6"></script>
 </head>
 <body>
@@ -26,7 +24,6 @@
     <symbol id="bag" viewBox="0 0 24 24"><path d="M4 8h16l1 13H3zM8 10V6a4 4 0 0 1 8 0v4"/></symbol>
     <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.5"/><path d="M3.5 21c1-8 16-8 17 0"/></symbol>
     <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
-    <symbol id="gift" viewBox="0 0 24 24"><rect x="2" y="8" width="20" height="4" rx="1"/><path d="M4 12v9h16v-9M12 8v13M12 8C1 9 5-4 12 8Zm0 0C23 9 19-4 12 8Z"/></symbol>
     <symbol id="closeIcon" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5q1 7 9 11 8-4 9-11V6Z M8 12l3 3 5-6"/></symbol>
     <symbol id="help" viewBox="0 0 24 24"><path d="M3 14v-3a9 9 0 1 1 18 0v6q0 4-6 4h-2"/><rect x="3" y="11" width="4" height="7" rx="1.6"/><rect x="17" y="11" width="4" height="7" rx="1.6"/></symbol>
@@ -60,28 +57,6 @@
           <h1>Super Mechs</h1>
           <button data-view="form" class="primary"><svg><use href="#plus"/></svg>Выставить товар</button>
         </div>
-      </section>
-      <section id="nftView" class="view" hidden aria-labelledby="giftTitle">
-        <div class="heading">
-          <div><small>ПОДАРКИ TELEGRAM</small><h2 id="giftTitle">NFT-каталог</h2></div>
-          <button type="button" class="icon" data-view="home" aria-label="Вернуться к лотам"><svg><use href="#closeIcon"/></svg></button>
-        </div>
-        <label class="search"><svg><use href="#glass"/></svg>
-          <input type="search" id="giftQuery" autocomplete="off" maxlength="160" placeholder="Название, Plush Pepe #42 или ссылка" aria-label="Найти коллекцию или подарок по ссылке">
-        </label>
-        <div class="row" id="giftFilters">
-          <button type="button" data-gifts="all" aria-pressed="true">Все</button>
-          <button type="button" data-gifts="winter" aria-pressed="false">Зимние</button>
-          <button type="button" data-gifts="saved" aria-pressed="false">Сохранённые</button>
-        </div>
-        <div class="heading results">
-          <h3 id="giftCount" aria-live="polite"></h3>
-          <label class="sort"><svg><use href="#sort"/></svg>
-            <select id="giftSort" aria-label="Порядок коллекций"><option value="featured">Подборка</option><option value="az">А — Я</option></select>
-          </label>
-        </div>
-        <div id="giftGrid"></div>
-        <div id="giftPager" class="pager row"></div>
       </section>
       <section id="favoritesView" class="view" hidden><h2>Избранное</h2></section>
       <section id="mineView" class="view" hidden><div class="heading"><h2>Мои объявления</h2><button class="primary" data-view="form"><svg><use href="#plus"/></svg>Новое</button></div></section>
@@ -133,7 +108,7 @@
           </div>
           <div id="kinds" class="row">
             <button data-kind="" aria-pressed="true">Все</button>
-            <button type="button" id="openGifts" data-view="nft"><svg><use href="#gift"/></svg>NFT-подарки</button>
+            <button type="button" data-kind="nfi" aria-pressed="false">НФИ</button>
             <button data-kind="account">Аккаунты</button>
             <button data-kind="currency">Валюта</button>
             <button data-kind="service">Услуги</button>
