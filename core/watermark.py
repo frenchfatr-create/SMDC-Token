@@ -42,7 +42,7 @@ def add_watermark_to_image(image_data, watermark_data):
     # Scale both original bounds down equally to preserve proportions.
     ratio = min(.68 * base.height / mark.height, .80 * base.width / mark.width) / 1.5
     mark = mark.resize(tuple(max(1, round(d * ratio)) for d in mark.size), Image.Resampling.LANCZOS)
-    mask = mark.getchannel("A").point(lambda a: round(a * .775))
+    mask = mark.getchannel("A").point(lambda a: round(a * .325))
     base.paste(mark, ((base.width-mark.width)//2, (base.height-mark.height)//2), mask)
     result = BytesIO()
     base.save(result, "JPEG", quality=94)
